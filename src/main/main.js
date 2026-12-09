@@ -1,0 +1,347 @@
+'use strict';
+const {
+  app, BrowserWindow, Tray, Menu, screen, ipcMain, shell, nativeImage, Notification, powerMonitor,
+} = require('electron');
+const path = require('path');
+const fs = require('fs');
+const readline = require('readline');
+const { spawn } = require('child_process');
+const { SyncManager, openUrlWithProfile } = require('./sync');
+
+// ---------------------------------------------------------------- constantes
+const WIN_W = 700;           // ventana transparente (más ancha que la isla expandida)
+const WIN_H = 320;
+const FLARE_PAD = 18;        // margen para las curvas exteriores superiores
+const ICON = path.join(__dirname, '..', '..', 'assets', 'icon.png');
+const TRAY_ICON = path.join(__dirname, '..', '..', 'assets', 'tray.png');
+
+let win = null;
+let tray = null;
+let ps = null;               // proceso PowerShell (SMTC)
+let psFails = 0;
+let quitting = false;
+let lastMedia = null;
+let lastInWindow = false;
+let wakeTimer = null;
+let syncMgr = null;
+let hover = false;
+let ignoring = true;
+let rect = { left: 270, right: 430, bottom: 34 }; // rect de la isla (coords de ventana)
+const iconCache = new Map();
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+  process.exit(0);
+}
+app.setAppUserModelId('com.example.dynamicisland');
+
+// ---------------------------------------------------------------- ventana
+function placeWindow() {
+  if (!win || win.isDestroyed()) return;
+  const b = screen.getPrimaryDisplay().bounds;
+  win.setBounds({
+    x: Math.round(b.x + (b.width - WIN_W) / 2),
+    y: b.y,
+    width: WIN_W,
+    height: WIN_H,
+  });
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: WIN_W,
+    height: WIN_H,
+    show: false,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    alwaysOnTop: true,
+    type: 'toolbar',          // sin entrada en Alt+Tab
+    icon: ICON,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: false,
+    },
+  });
+
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setIgnoreMouseEvents(true, { forward: true });
+  placeWindow();
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  win.once('ready-to-show', () => win.showInactive());
+  win.on('closed', () => { win = null; });
+
+  // Windows puede quitar el "topmost" (p. ej. tras apps a pantalla completa)
+  setInterval(() => {
+    if (win && !win.isDestroyed() && win.isVisible()) {
+      win.setAlwaysOnTop(true, 'screen-saver');
+      win.moveTop();
+    }
+  }, 4000);
+
+  // Detección de hover por sondeo del cursor: funciona aunque la ventana esté en
+  // modo "click-through" y también mientras se arrastran archivos desde el Explorador.
+  setInterval(pollCursor, 40);
+}
+
+function pollCursor() {
+  if (!win || win.isDestroyed() || !win.isVisible()) return;
+  const p = screen.getCursorScreenPoint();
+  const b = win.getBounds();
+  const x = p.x - b.x;
+  const y = p.y - b.y;
+  const inside =
+    x >= rect.left - FLARE_PAD && x <= rect.right + FLARE_PAD &&
+    y >= -4 && y <= Math.max(rect.bottom + 3, 10);
+
+  if (inside !== hover) {
+    hover = inside;
+    win.webContents.send('hover', inside);
+  }
+  const wantIgnore = !inside;
+  if (wantIgnore !== ignoring) {
+    ignoring = wantIgnore;
+    if (wantIgnore) win.setIgnoreMouseEvents(true, { forward: true });
+    else win.setIgnoreMouseEvents(false);
+  }
+}
+
+// ---------------------------------------------------------------- tray
+function createTray() {
+  let img = nativeImage.createFromPath(TRAY_ICON);
+  if (img.isEmpty()) img = nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 });
+  tray = new Tray(img);
+  tray.setToolTip('Dynamic Island');
+  const menu = () => Menu.buildFromTemplate([
+    {
+      label: win && win.isVisible() ? 'Ocultar isla' : 'Mostrar isla',
+      click: () => { if (win) (win.isVisible() ? win.hide() : win.showInactive()); },
+    },
+    ...(app.isPackaged ? [{
+      label: 'Iniciar con Windows',
+      type: 'checkbox',
+      checked: app.getLoginItemSettings().openAtLogin,
+      click: (i) => app.setLoginItemSettings({ openAtLogin: i.checked }),
+    }] : []),
+    { type: 'separator' },
+    { label: 'Salir', click: () => { quitting = true; app.quit(); } },
+  ]);
+  tray.on('click', () => { if (win) (win.isVisible() ? win.hide() : win.showInactive()); });
+  tray.on('right-click', () => tray.popUpContextMenu(menu()));
+}
+
+// ---------------------------------------------------------------- SMTC (PowerShell)
+function scriptPath() {
+  return path.join(__dirname, 'smtc.ps1').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
+}
+
+function startMedia() {
+  if (process.platform !== 'win32' || quitting) return;
+  ps = spawn('powershell.exe', [
+    '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath(),
+  ], {
+    windowsHide: true,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, ISLAND_SELF_PID: String(process.pid) },
+  });
+
+  const startedAt = Date.now();
+  readline.createInterface({ input: ps.stdout }).on('line', (line) => {
+    try {
+      const msg = JSON.parse(line);
+      if (msg && msg.kind === 'fg') {
+        lastInWindow = !!msg.inWindow;
+        if (win && !win.isDestroyed()) win.webContents.send('fg', lastInWindow);
+      } else {
+        lastMedia = msg;
+        if (win && !win.isDestroyed()) win.webContents.send('media', lastMedia);
+      }
+    } catch { /* línea no JSON: ignorar */ }
+  });
+  ps.stderr.on('data', (d) => console.error('[smtc]', String(d).trim()));
+  ps.stdin.on('error', () => {});
+  ps.on('exit', () => {
+    ps = null;
+    if (quitting) return;
+    psFails = Date.now() - startedAt < 5000 ? psFails + 1 : 0;
+    if (psFails < 5) setTimeout(startMedia, 3000);
+  });
+}
+
+function sendMedia(cmd, arg) {
+  if (ps && ps.stdin.writable) ps.stdin.write(JSON.stringify({ cmd, arg }) + '\n');
+}
+
+// ---------------------------------------------------------------- IPC
+ipcMain.on('island:rect', (_e, r) => {
+  if (r && [r.left, r.right, r.bottom].every(Number.isFinite)) rect = r;
+});
+ipcMain.on('media:cmd', (_e, cmd, arg) => sendMedia(String(cmd), arg));
+ipcMain.handle('media:last', () => lastMedia);
+ipcMain.handle('fg:last', () => lastInWindow);
+
+ipcMain.handle('file:icon', async (_e, p) => {
+  try {
+    const img = await app.getFileIcon(String(p), { size: 'normal' });
+    iconCache.set(p, img);
+    return img.toDataURL();
+  } catch { return null; }
+});
+ipcMain.handle('file:existing', (_e, list) =>
+  (Array.isArray(list) ? list : []).filter((p) => typeof p === 'string' && fs.existsSync(p)));
+
+// Arrastrar un archivo del estante hacia fuera (copia nativa hacia Explorador, Discord, etc.)
+ipcMain.on('shelf:drag', (e, p) => {
+  if (typeof p !== 'string' || !fs.existsSync(p)) return;
+  const icon = iconCache.get(p) || nativeImage.createFromPath(ICON).resize({ width: 32 });
+  e.sender.startDrag({ file: p, icon });
+});
+
+// Copiar el archivo al portapapeles (como "Ctrl+C" en el Explorador)
+ipcMain.on('file:copy', (_e, p) => {
+  if (process.platform !== 'win32' || typeof p !== 'string') return;
+  spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Set-Clipboard -LiteralPath $env:ISLAND_FILE'],
+    { windowsHide: true, env: { ...process.env, ISLAND_FILE: p } });
+});
+
+ipcMain.on('shell:open', (_e, p) => { if (typeof p === 'string') shell.openPath(p); });
+ipcMain.on('shell:show', (_e, p) => { if (typeof p === 'string') shell.showItemInFolder(p); });
+ipcMain.on('shell:external', (_e, u, opts) => {
+  const url = String(u || '');
+  if (!/^https?:\/\//i.test(url)) return;
+  const school = !!(opts && opts.school) ||
+    /iesportada\.org|juntadeandalucia\.es|classroom\.google\.com/i.test(url);
+  const profile = syncMgr ? syncMgr.getChromeProfile() : '';
+  if (school && profile) openUrlWithProfile(url, profile);
+  else shell.openExternal(url);
+});
+ipcMain.on('notify', (_e, n) => {
+  if (Notification.isSupported() && n) {
+    const notif = new Notification({
+      title: String(n.title || ''),
+      body: String(n.body || ''),
+      icon: ICON,
+    });
+    notif.on('click', () => {
+      if (win && !win.isDestroyed()) {
+        win.showInactive();
+        win.webContents.send('notify:click', String(n.view || 'todo'));
+      }
+    });
+    notif.show();
+  }
+});
+// Solo tiene sentido en la app instalada (npm run dist); con `npm start` devuelve null
+ipcMain.handle('login:get', () => (app.isPackaged ? app.getLoginItemSettings().openAtLogin : null));
+ipcMain.on('login:set', (_e, v) => { if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: !!v }); });
+ipcMain.on('app:quit', () => { quitting = true; app.quit(); });
+
+// ---------------------------------------------------------------- sincronización (Moodle / Classroom)
+async function runSync() {
+  if (!syncMgr) return null;
+  const res = await syncMgr.syncAll();
+  if (win && !win.isDestroyed()) win.webContents.send('sync:tasks', res);
+  return res;
+}
+
+ipcMain.handle('sync:status', () => syncMgr.getStatus());
+ipcMain.handle('sync:save', (_e, cfg) => syncMgr.saveConfig(cfg || {}));
+ipcMain.handle('sync:google-connect', async () => {
+  const status = await syncMgr.connectGoogle();
+  const sync = await runSync();
+  return { status, sync };
+});
+ipcMain.handle('sync:google-disconnect', () => syncMgr.disconnectGoogle());
+ipcMain.handle('sync:now', () => runSync());
+
+// ---------------------------------------------------------------- tiempo (Open-Meteo)
+ipcMain.handle('weather:fetch', async (_e, coords) => {
+  const lat = Number(coords?.lat ?? 36.7213);
+  const lon = Number(coords?.lon ?? -4.4214);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error('Invalid coordinates');
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
+    '&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m' +
+    '&hourly=temperature_2m,weather_code,precipitation_probability,is_day' +
+    '&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=2';
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Weather HTTP ${res.status}`);
+  return res.json();
+});
+
+ipcMain.handle('weather:geocode', async (_e, query) => {
+  const q = String(query || '').trim();
+  if (!q) return null;
+  const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1&language=es&format=json`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Geocode HTTP ${res.status}`);
+  const data = await res.json();
+  const r = Array.isArray(data.results) ? data.results[0] : null;
+  if (!r) return null;
+  return {
+    name: r.name,
+    country: r.country_code || r.country || '',
+    lat: r.latitude,
+    lon: r.longitude,
+  };
+});
+
+// ---------------------------------------------------------------- energía / autoarranque
+function setupPowerMonitor() {
+  const setAway = (v) => {
+    clearTimeout(wakeTimer);
+    if (win && !win.isDestroyed()) win.webContents.send('system:away', v);
+    if (!v) {
+      wakeTimer = setTimeout(() => {
+        if (win && !win.isDestroyed()) {
+          placeWindow();
+          win.setAlwaysOnTop(true, 'screen-saver');
+          win.webContents.send('system:wake');
+          runSync().catch(() => {});
+        }
+      }, 1800);
+    }
+  };
+  powerMonitor.on('suspend', () => setAway(true));
+  powerMonitor.on('lock-screen', () => setAway(true));
+  powerMonitor.on('resume', () => setAway(false));
+  powerMonitor.on('unlock-screen', () => setAway(false));
+}
+
+function initAutoLaunch() {
+  if (!app.isPackaged) return;
+  const flag = path.join(app.getPath('userData'), 'autolaunch-init');
+  if (!fs.existsSync(flag)) {
+    try {
+      app.setLoginItemSettings({ openAtLogin: true });
+      fs.writeFileSync(flag, '1');
+    } catch { /* ignorar error de registro */ }
+  }
+}
+
+// ---------------------------------------------------------------- ciclo de vida
+app.whenReady().then(() => {
+  syncMgr = new SyncManager(app.getPath('userData'));
+  initAutoLaunch();
+  createWindow();
+  createTray();
+  startMedia();
+  setupPowerMonitor();
+  setTimeout(() => runSync().catch(() => {}), 3500);
+  setInterval(() => runSync().catch(() => {}), 15 * 60000);
+  screen.on('display-metrics-changed', placeWindow);
+  screen.on('display-added', placeWindow);
+  screen.on('display-removed', placeWindow);
+});
+app.on('second-instance', () => { if (win) win.showInactive(); });
+app.on('before-quit', () => { quitting = true; if (ps) ps.kill(); });
+app.on('window-all-closed', () => { if (quitting) app.quit(); });

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' data:">
+  <title>Dynamic Island</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="island" class="island collapsed">
+    <div class="clip">
+
+      <!-- Estado colapsado: píldora -->
+      <div class="pill" id="pill">
+        <span class="batt" data-batt></span>
+        <span class="pill-extra" id="pillExtra"></span>
+        <span class="clock" data-clock></span>
+      </div>
+      <span class="slim-alert" aria-hidden="true"></span>
+
+      <!-- Estado expandido -->
+      <div class="full" id="full">
+        <header class="head">
+          <div class="head-title" id="headTitle"></div>
+          <div class="head-center">
+            <span class="batt" data-batt></span>
+            <span id="headDate"></span>
+            <b data-clock></b>
+          </div>
+          <button class="icon-btn pin" id="pinBtn" title="Mantener abierta"></button>
+        </header>
+
+        <section class="views" id="views"></section>
+
+        <button class="arrow left" id="prevView" title="Anterior"></button>
+        <button class="arrow right" id="nextView" title="Siguiente"></button>
+        <nav class="nav" id="nav"></nav>
+        <div class="dots" id="dots"></div>
+      </div>
+
+    </div>
+  </div>
+
+  <script src="icons.js"></script>
+  <script src="core.js"></script>
+  <script src="modules/music.js"></script>
+  <script src="modules/shelf.js"></script>
+  <script src="modules/todo.js"></script>
+  <script src="modules/weather.js"></script>
+  <script src="modules/settings.js"></script>
+  <script src="boot.js"></script>
+</body>
+</html>

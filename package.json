@@ -1,0 +1,21 @@
+{
+  "name": "dynamic-island-win",
+  "version": "1.0.0",
+  "description": "Dynamic Island / Notch interactivo para Windows (Electron)",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "^45.6.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.example.dynamicisland",
+    "productName": "Dynamic Island",
+    "files": ["src/**/*", "assets/**/*", "package.json"],
+    "asarUnpack": ["src/main/smtc.ps1"],
+    "win": { "target": "nsis", "icon": "assets/icon.png" }
+  }
+}
