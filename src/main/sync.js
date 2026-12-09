@@ -33,6 +33,12 @@ class SyncManager {
       googleTokensEnc: null,
       googleTokens: null,
       lastSync: 0,
+      aiProvider: 'gemini',
+      aiModel: 'gemini-2.5-flash',
+      aiApiKeyEnc: null,
+      aiApiKey: '',
+      ollamaUrl: 'http://127.0.0.1:11434',
+      ollamaModel: '',
     };
     try {
       if (!fs.existsSync(this.file)) return def;
@@ -78,6 +84,7 @@ class SyncManager {
     return {
       moodleUrl: this.cfg.moodleUrl || '',
       moodleCount: parseIcalUrls(this.cfg.moodleUrl).length,
+      chromeProfile: this.getChromeProfile(),
       googleClientId: this.cfg.googleClientId || '',
       hasClientSecret: !!this.cfg.googleClientSecret,
       googleConnected: !!(tokens && tokens.refresh_token),
@@ -85,8 +92,9 @@ class SyncManager {
     };
   }
 
-  saveConfig({ moodleUrl, googleClientId, googleClientSecret }) {
+  saveConfig({ moodleUrl, chromeProfile, googleClientId, googleClientSecret }) {
     if (typeof moodleUrl === 'string') this.cfg.moodleUrl = moodleUrl.trim();
+    if (typeof chromeProfile === 'string') this.cfg.chromeProfile = chromeProfile.trim();
     if (typeof googleClientId === 'string') this.cfg.googleClientId = googleClientId.trim();
     if (typeof googleClientSecret === 'string' && googleClientSecret.trim() !== '__KEEP__') {
       this.cfg.googleClientSecret = googleClientSecret.trim();
@@ -97,6 +105,18 @@ class SyncManager {
 
   getChromeProfile() {
     return (this.cfg.chromeProfile || '').trim();
+  }
+
+  isSyncedHost(rawUrl) {
+    try {
+      const h = new URL(String(rawUrl || '')).hostname.toLowerCase();
+      if (h === 'classroom.google.com') return true;
+      return parseIcalUrls(this.cfg.moodleUrl).some((u) => {
+        try { return new URL(u).hostname.toLowerCase() === h; } catch { return false; }
+      });
+    } catch {
+      return false;
+    }
   }
 
   disconnectGoogle() {
@@ -371,6 +391,119 @@ class SyncManager {
       status: this.getStatus(),
     };
   }
+
+  // ---------------------------------------------------------------- AI Chat (Gemini / Ollama)
+  _getAiKey() {
+    if (this.cfg.aiApiKeyEnc && safeStorage.isEncryptionAvailable()) {
+      try {
+        return safeStorage.decryptString(Buffer.from(this.cfg.aiApiKeyEnc, 'base64'));
+      } catch { /* fallback */ }
+    }
+    return this.cfg.aiApiKey || '';
+  }
+
+  _setAiKey(key) {
+    const k = String(key || '').trim();
+    if (!k) {
+      this.cfg.aiApiKeyEnc = null;
+      this.cfg.aiApiKey = '';
+    } else if (safeStorage.isEncryptionAvailable()) {
+      this.cfg.aiApiKeyEnc = safeStorage.encryptString(k).toString('base64');
+      this.cfg.aiApiKey = '';
+    } else {
+      this.cfg.aiApiKey = k;
+      this.cfg.aiApiKeyEnc = null;
+    }
+  }
+
+  getAiConfig() {
+    return {
+      provider: this.cfg.aiProvider || 'gemini',
+      model: this.cfg.aiModel || 'gemini-2.5-flash',
+      hasApiKey: !!this._getAiKey(),
+      ollamaUrl: this.cfg.ollamaUrl || 'http://127.0.0.1:11434',
+      ollamaModel: this.cfg.ollamaModel || '',
+    };
+  }
+
+  saveAiConfig({ provider, model, apiKey, ollamaUrl, ollamaModel }) {
+    if (provider === 'gemini' || provider === 'ollama') this.cfg.aiProvider = provider;
+    if (typeof model === 'string' && model.trim()) this.cfg.aiModel = model.trim();
+    if (typeof apiKey === 'string' && apiKey.trim() !== '__KEEP__') this._setAiKey(apiKey);
+    if (typeof ollamaUrl === 'string' && ollamaUrl.trim()) this.cfg.ollamaUrl = ollamaUrl.trim().replace(/\/+$/, '');
+    if (typeof ollamaModel === 'string') this.cfg.ollamaModel = ollamaModel.trim();
+    this._save();
+    return this.getAiConfig();
+  }
+
+  async listOllamaModels() {
+    const base = (this.cfg.ollamaUrl || 'http://127.0.0.1:11434').replace(/\/+$/, '');
+    try {
+      const res = await fetch(`${base}/api/tags`);
+      if (!res.ok) return [];
+      const data = await res.json();
+      return (data.models || []).map((m) => m.name).filter(Boolean);
+    } catch {
+      return [];
+    }
+  }
+
+  async askAi(messages) {
+    const list = Array.isArray(messages) ? messages.slice(-10) : [];
+    if (!list.length) throw new Error('Empty prompt');
+    const SYS = 'Responde de forma muy breve, clara y directa (máximo 2-4 frases cortas o un bloque compacto), en el mismo idioma de la pregunta.';
+    const provider = this.cfg.aiProvider || 'gemini';
+
+    if (provider === 'ollama') {
+      const base = (this.cfg.ollamaUrl || 'http://127.0.0.1:11434').replace(/\/+$/, '');
+      let model = (this.cfg.ollamaModel || '').trim();
+      if (!model) {
+        const models = await this.listOllamaModels();
+        if (!models.length) {
+          throw new Error('Ollama no responde o no tiene modelos instalados. Ábrelo o usa Gemini.');
+        }
+        model = models[0];
+      }
+      const res = await fetch(`${base}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          stream: false,
+          keep_alive: '1m',
+          messages: [
+            { role: 'system', content: SYS },
+            ...list.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '') })),
+          ],
+        }),
+      });
+      if (!res.ok) throw new Error(`Ollama HTTP ${res.status}`);
+      const data = await res.json();
+      return String(data.message?.content || '').trim() || 'No response.';
+    }
+
+    const key = this._getAiKey();
+    if (!key) throw new Error('Configura tu API key de Gemini en Setup (es gratis).');
+    const model = (this.cfg.aiModel || 'gemini-2.5-flash').trim();
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYS }] },
+        contents: list.map((m) => ({
+          role: m.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: String(m.content || '') }],
+        })),
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error?.message || `Gemini HTTP ${res.status}`);
+    }
+    const text = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
+    return text || 'No response.';
+  }
 }
 
 // ---------------------------------------------------------------- parser iCal (.ics)
@@ -408,43 +541,39 @@ function sourceForUrl(rawUrl) {
   try {
     const h = new URL(rawUrl).hostname.toLowerCase();
     if (h.includes('google.com')) return { source: 'classroom', prefix: `ical:${h}` };
-    if (h.includes('iesportada')) return { source: 'portada', prefix: `ical:${h}` };
     return { source: 'moodle', prefix: `ical:${h}` };
   } catch {
     return { source: 'moodle', prefix: 'ical' };
   }
 }
 
-const COURSE_MAP = {
-  dam_pr: { short: 'Prog', full: 'Programación' },
-  daw_pr: { short: 'Prog', full: 'Programación' },
+const SUBJECT_MAP = {
+  pr: { short: 'Prog', full: 'Programación' },
   prog: { short: 'Prog', full: 'Programación' },
-  dam_ed: { short: 'Entornos', full: 'Entornos de Desarrollo' },
-  daw_ed: { short: 'Entornos', full: 'Entornos de Desarrollo' },
+  ed: { short: 'Entornos', full: 'Entornos de Desarrollo' },
   endes: { short: 'Entornos', full: 'Entornos de Desarrollo' },
-  dam_lm: { short: 'Marcas', full: 'Lenguajes de Marcas' },
-  daw_lm: { short: 'Marcas', full: 'Lenguajes de Marcas' },
+  lm: { short: 'Marcas', full: 'Lenguajes de Marcas' },
   lmsgi: { short: 'Marcas', full: 'Lenguajes de Marcas' },
-  dam_si: { short: 'Sistemas', full: 'Sistemas Informáticos' },
-  dam_sinf: { short: 'Sistemas', full: 'Sistemas Informáticos' },
+  si: { short: 'Sistemas', full: 'Sistemas Informáticos' },
   sinf: { short: 'Sistemas', full: 'Sistemas Informáticos' },
-  dam_bd: { short: 'BBDD', full: 'Bases de Datos' },
-  dam_bbdd: { short: 'BBDD', full: 'Bases de Datos' },
+  bd: { short: 'BBDD', full: 'Bases de Datos' },
   bbdd: { short: 'BBDD', full: 'Bases de Datos' },
-  dam_fol: { short: 'IPE', full: 'IPE / FOL' },
-  dam_ipe: { short: 'IPE', full: 'IPE / FOL' },
-  dam_di: { short: 'Interfaces', full: 'Desarrollo de Interfaces' },
-  dam_ad: { short: 'Datos', full: 'Acceso a Datos' },
-  dam_psp: { short: 'PSP', full: 'Servicios y Procesos' },
-  dam_pm: { short: 'Móviles', full: 'Prog. Multimedia y Móviles' },
-  dam_pmdm: { short: 'Móviles', full: 'Prog. Multimedia y Móviles' },
-  dam_sge: { short: 'SGE', full: 'Sistemas de Gestión' },
+  db: { short: 'BBDD', full: 'Bases de Datos' },
+  fol: { short: 'IPE', full: 'IPE / FOL' },
+  ipe: { short: 'IPE', full: 'IPE / FOL' },
+  di: { short: 'Interfaces', full: 'Desarrollo de Interfaces' },
+  ad: { short: 'Datos', full: 'Acceso a Datos' },
+  psp: { short: 'PSP', full: 'Servicios y Procesos' },
+  pm: { short: 'Móviles', full: 'Prog. Multimedia y Móviles' },
+  pmdm: { short: 'Móviles', full: 'Prog. Multimedia y Móviles' },
+  sge: { short: 'SGE', full: 'Sistemas de Gestión' },
 };
 
 function formatCourse(raw) {
   const s = String(raw || '').trim();
   if (!s) return { short: '', full: '' };
-  const mapped = COURSE_MAP[s.toLowerCase()];
+  const normalized = s.toLowerCase().replace(/^(dam|daw|asir|smr|eso|bach|\d+)[_-]+/, '');
+  const mapped = SUBJECT_MAP[normalized] || SUBJECT_MAP[s.toLowerCase()];
   if (mapped) return mapped;
   const first = s.split(/[·\-:(]/)[0].trim();
   const short = first.length <= 14 ? first : first.slice(0, 13).trim() + '…';
@@ -454,11 +583,11 @@ function formatCourse(raw) {
 function isTaskEvent(summary, source) {
   const s = String(summary || '').trim();
   if (!s) return false;
-  if (/^(festivo|vacaciones|puente|d[ií]a no lectivo|navidad|semana santa)\b/i.test(s)) return false;
+  if (/^(festivo|vacaciones|puente|d[ií]a no lectivo|navidad|semana santa|holiday|vacation|no class|break)\b/i.test(s)) return false;
   if (source === 'classroom') return true;
   if (/^(vencimiento de|fecha l[ií]mite de|cierre de|entrega de|se cierra|pendiente:|due:)/i.test(s)) return true;
   if (/(is due|closes)$/i.test(s)) return true;
-  return /\b(tarea|actividad|act\.?\s*\d|pr[aá]ctica|entrega|ejercicio|cuestionario|proyecto)\b/i.test(s);
+  return /\b(tarea|actividad|act\.?\s*\d|pr[aá]ctica|entrega|ejercicio|cuestionario|proyecto|assignment|homework|quiz|exam|submission|lab)\b/i.test(s);
 }
 
 function cleanTaskTitle(rawSummary) {
@@ -548,17 +677,56 @@ function parseIcsEvents(raw, source = 'moodle', prefix = 'moodle', feedUrl = '')
   return events;
 }
 
-function openUrlWithProfile(url, profileDir) {
-  const dir = String(profileDir || '').trim();
-  if (dir && process.platform === 'win32') {
-    const candidates = [
+function browserExecutables() {
+  const local = process.env.LOCALAPPDATA || '';
+  return {
+    chrome: [
       'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
       'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-      path.join(process.env.LOCALAPPDATA || '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-    ];
-    const chrome = candidates.find((p) => p && fs.existsSync(p));
-    if (chrome) {
-      const child = spawn(chrome, [`--profile-directory=${dir}`, url], {
+      path.join(local, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    ].find((p) => p && fs.existsSync(p)),
+    edge: [
+      'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+      'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    ].find((p) => p && fs.existsSync(p)),
+  };
+}
+
+function listBrowserProfiles() {
+  if (process.platform !== 'win32') return [];
+  const local = process.env.LOCALAPPDATA || '';
+  const sources = [
+    { kind: 'chrome', name: 'Chrome', state: path.join(local, 'Google', 'Chrome', 'User Data', 'Local State') },
+    { kind: 'edge', name: 'Edge', state: path.join(local, 'Microsoft', 'Edge', 'User Data', 'Local State') },
+  ];
+  const out = [];
+  for (const s of sources) {
+    try {
+      if (!fs.existsSync(s.state)) continue;
+      const d = JSON.parse(fs.readFileSync(s.state, 'utf8'));
+      const cache = d.profile?.info_cache || {};
+      for (const [dir, info] of Object.entries(cache)) {
+        const who = info.user_name ? ` (${info.user_name})` : '';
+        out.push({ id: `${s.kind}:${dir}`, label: `${s.name} · ${info.name || dir}${who}` });
+      }
+    } catch { /* ignorar */ }
+  }
+  return out;
+}
+
+function openUrlWithProfile(url, profileSpec) {
+  const raw = String(profileSpec || '').trim();
+  if (raw && process.platform === 'win32') {
+    let kind = 'chrome';
+    let dir = raw;
+    const colon = raw.indexOf(':');
+    if (colon > 0) {
+      kind = raw.slice(0, colon);
+      dir = raw.slice(colon + 1);
+    }
+    const exe = browserExecutables()[kind];
+    if (exe && dir) {
+      const child = spawn(exe, [`--profile-directory=${dir}`, url], {
         detached: true,
         stdio: 'ignore',
         windowsHide: false,
@@ -570,4 +738,4 @@ function openUrlWithProfile(url, profileDir) {
   shell.openExternal(url);
 }
 
-module.exports = { SyncManager, parseIcsEvents, openUrlWithProfile };
+module.exports = { SyncManager, parseIcsEvents, openUrlWithProfile, listBrowserProfiles };

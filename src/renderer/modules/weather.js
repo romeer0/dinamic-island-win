@@ -1,11 +1,13 @@
 'use strict';
-// Weather: previsión actual y por horas (Open-Meteo, por defecto Málaga).
+// Weather: previsión actual y por horas (Open-Meteo, detección automática de ciudad).
 (() => {
   const { icon } = window;
   const I = window.Island;
-  const DEFAULT_LOC = { name: 'Málaga', lat: 36.7213, lon: -4.4214 };
+  const FALLBACK_LOC = { name: 'Madrid', lat: 40.4168, lon: -3.7038 };
 
-  let loc = I.Store.get('weatherLoc', DEFAULT_LOC);
+  const storedLoc = I.Store.get('weatherLoc', null);
+  let loc = storedLoc || { ...FALLBACK_LOC, name: 'Locating…' };
+  let needsAutoLoc = !storedLoc;
   let data = null;
   let loading = false;
   let editing = false;
@@ -28,7 +30,7 @@
 
   function render() {
     el.card.classList.toggle('editing', editing);
-    el.cityLabel.textContent = loc.name || 'Málaga';
+    el.cityLabel.textContent = loc.name || 'City';
 
     if (editing) {
       el.cityInput.value = loc.name || '';
@@ -139,7 +141,7 @@
                 <div>
                   <div class="w-temp-row">
                     <span class="w-temp">--°</span>
-                    <button class="w-city" title="Change city">${icon('mapPin', 12)}<span class="w-city-txt">Málaga</span></button>
+                    <button class="w-city" title="Change city">${icon('mapPin', 12)}<span class="w-city-txt">City</span></button>
                   </div>
                   <div class="w-sub">
                     <span class="w-cond">Loading…</span>
@@ -157,7 +159,7 @@
 
           <div class="w-search">
             <div class="tf-top">
-              <input class="tf-text w-in" placeholder="City name (e.g. Málaga, Madrid)…" maxlength="60">
+              <input class="tf-text w-in" placeholder="City name (e.g. Madrid, London)…" maxlength="60">
               <button class="btn accent" data-wa="save">Save</button>
               <button class="round sm" data-wa="cancel" title="Cancel">${icon('x', 14)}</button>
             </div>
@@ -195,7 +197,19 @@
 
       window.api.onSystemWake(() => refreshWeather());
       render();
-      refreshWeather();
+      if (needsAutoLoc) {
+        needsAutoLoc = false;
+        window.api.weatherAutoLoc().then((auto) => {
+          loc = auto || FALLBACK_LOC;
+          I.Store.set('weatherLoc', loc);
+          refreshWeather();
+        }).catch(() => {
+          loc = FALLBACK_LOC;
+          refreshWeather();
+        });
+      } else {
+        refreshWeather();
+      }
       setInterval(refreshWeather, 30 * 60000);
     },
     onShow() { if (!data && !loading) refreshWeather(); },

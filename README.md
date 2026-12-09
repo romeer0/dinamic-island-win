@@ -17,6 +17,7 @@ Notch interactivo estilo iPhone fijo en la parte superior central de Windows, co
   - Contador de tareas pendientes (*Tasks To Do*), fecha/hora, notificaciones nativas de Windows al vencer y recordatorio automático al encender o desbloquear el portátil si alguna venció mientras estaba cerrado.
   - Sincronización con calendarios **Moodle (`.ics`)** (con filtro de tareas, síntesis de asignatura y enlace directo) y **Google Classroom** (OAuth 2.0 PKCE).
 - **Weather**: previsión actual y por horas vía **Open-Meteo** con tema visual dinámico según el clima y buscador de ciudad.
+- **AI Chat**: mini chat de IA para preguntas rápidas compatible con **Gemini API** (clave gratuita) y **Ollama** en local.
 - **Focus (Pomodoro / Temporizador)**: presets rápidos (`5m`, `15m`, `25m`, `Break`), sonido al terminar y temporizador visible en la píldora colapsada.
 - **Clipboard**: historial automático de los últimos 15 textos copiados con copiado en un clic.
 - **Notes**: bloc de notas rápido con autoguardado.
@@ -41,7 +42,7 @@ dynamic-island/
 └─ src/
    ├─ main/              main.js · preload.js · sync.js · smtc.ps1
    └─ renderer/          index.html · styles.css · icons.js · core.js · boot.js
-      └─ modules/        music.js · shelf.js · todo.js · weather.js · focus.js
+      └─ modules/        music.js · shelf.js · todo.js · weather.js · ai.js · focus.js
                          clipboard.js · notes.js · schedule.js · launcher.js
                          stats.js · picker.js · settings.js
 ```

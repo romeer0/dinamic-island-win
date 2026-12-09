@@ -1,17 +1,17 @@
 'use strict';
 const {
-  app, BrowserWindow, Tray, Menu, screen, ipcMain, shell, nativeImage, Notification, powerMonitor, clipboard,
+  app, BrowserWindow, Tray, Menu, screen, ipcMain, shell, nativeImage, Notification, powerMonitor, clipboard, dialog,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const readline = require('readline');
 const { spawn } = require('child_process');
-const { SyncManager, openUrlWithProfile } = require('./sync');
+const { SyncManager, openUrlWithProfile, listBrowserProfiles } = require('./sync');
 
 // ---------------------------------------------------------------- constantes
 const WIN_W = 700;           // ventana transparente (más ancha que la isla expandida)
-const WIN_H = 320;
+const WIN_H = 340;
 const FLARE_PAD = 18;        // margen para las curvas exteriores superiores
 const ICON = path.join(__dirname, '..', '..', 'assets', 'icon.png');
 const TRAY_ICON = path.join(__dirname, '..', '..', 'assets', 'tray.png');
@@ -220,8 +220,7 @@ ipcMain.on('shell:show', (_e, p) => { if (typeof p === 'string') shell.showItemI
 ipcMain.on('shell:external', (_e, u, opts) => {
   const url = String(u || '');
   if (!/^https?:\/\//i.test(url)) return;
-  const school = !!(opts && opts.school) ||
-    /iesportada\.org|juntadeandalucia\.es|classroom\.google\.com/i.test(url);
+  const school = !!(opts && opts.school) || (syncMgr && syncMgr.isSyncedHost(url));
   const profile = syncMgr ? syncMgr.getChromeProfile() : '';
   if (school && profile) openUrlWithProfile(url, profile);
   else shell.openExternal(url);
@@ -256,6 +255,7 @@ async function runSync() {
 }
 
 ipcMain.handle('sync:status', () => syncMgr.getStatus());
+ipcMain.handle('sync:profiles', () => listBrowserProfiles());
 ipcMain.handle('sync:save', (_e, cfg) => syncMgr.saveConfig(cfg || {}));
 ipcMain.handle('sync:google-connect', async () => {
   const status = await syncMgr.connectGoogle();
@@ -264,6 +264,12 @@ ipcMain.handle('sync:google-connect', async () => {
 });
 ipcMain.handle('sync:google-disconnect', () => syncMgr.disconnectGoogle());
 ipcMain.handle('sync:now', () => runSync());
+
+// ---------------------------------------------------------------- AI Chat (Gemini / Ollama)
+ipcMain.handle('ai:config', () => syncMgr.getAiConfig());
+ipcMain.handle('ai:save', (_e, cfg) => syncMgr.saveAiConfig(cfg || {}));
+ipcMain.handle('ai:ollama-models', () => syncMgr.listOllamaModels());
+ipcMain.handle('ai:ask', (_e, messages) => syncMgr.askAi(messages));
 
 // ---------------------------------------------------------------- tiempo (Open-Meteo)
 ipcMain.handle('weather:fetch', async (_e, coords) => {
@@ -294,6 +300,43 @@ ipcMain.handle('weather:geocode', async (_e, query) => {
     lat: r.latitude,
     lon: r.longitude,
   };
+});
+
+ipcMain.handle('weather:autoloc', async () => {
+  try {
+    const res = await fetch('https://get.geojs.io/v1/ip/geo.json');
+    if (res.ok) {
+      const d = await res.json();
+      const lat = Number(d.latitude);
+      const lon = Number(d.longitude);
+      if (d.city && Number.isFinite(lat) && Number.isFinite(lon)) {
+        return { name: String(d.city), lat, lon };
+      }
+    }
+  } catch { /* fallback */ }
+  return { name: 'Madrid', lat: 40.4168, lon: -3.7038 };
+});
+
+// ---------------------------------------------------------------- copia de seguridad
+ipcMain.handle('backup:export', async (_e, jsonStr) => {
+  const res = await dialog.showSaveDialog(win || undefined, {
+    title: 'Export Dynamic Island Backup',
+    defaultPath: 'dynamic-island-backup.json',
+    filters: [{ name: 'JSON', extensions: ['json'] }],
+  });
+  if (res.canceled || !res.filePath) return false;
+  fs.writeFileSync(res.filePath, String(jsonStr || '{}'), 'utf8');
+  return true;
+});
+
+ipcMain.handle('backup:import', async () => {
+  const res = await dialog.showOpenDialog(win || undefined, {
+    title: 'Import Dynamic Island Backup',
+    filters: [{ name: 'JSON', extensions: ['json'] }],
+    properties: ['openFile'],
+  });
+  if (res.canceled || !res.filePaths || !res.filePaths[0]) return null;
+  return JSON.parse(fs.readFileSync(res.filePaths[0], 'utf8'));
 });
 
 // ---------------------------------------------------------------- portapapeles, stats y lanzador
@@ -349,7 +392,7 @@ ipcMain.on('app:launch', (_e, target) => {
   const t = String(target || '').trim();
   if (!t) return;
   if (/^https?:\/\//i.test(t)) {
-    const school = /iesportada\.org|juntadeandalucia\.es|classroom\.google\.com/i.test(t);
+    const school = syncMgr && syncMgr.isSyncedHost(t);
     const profile = syncMgr ? syncMgr.getChromeProfile() : '';
     if (school && profile) openUrlWithProfile(t, profile);
     else shell.openExternal(t);

@@ -31,11 +31,16 @@
   function setSetting(k, v) { settings[k] = v; Store.set('settings', settings); emit('settings', k, v); }
 
   // ---------------------------------------------------------------- gadgets (activar / desactivar)
+  const CORE_GADGETS = new Set(['music', 'shelf', 'todo', 'weather', 'focus']);
   const enabled = Store.get('gadgets', {});
-  const isEnabled = (id) => id === 'settings' || enabled[id] !== false;
+  const isEnabled = (id) => {
+    if (id === 'settings') return true;
+    if (enabled[id] !== undefined) return !!enabled[id];
+    return CORE_GADGETS.has(id);
+  };
   const active = () => modules.filter((m) => isEnabled(m.id));
   const gadgets = () => modules.filter((m) => m.id !== 'settings')
-    .map((m) => ({ id: m.id, label: m.label, icon: m.icon, accent: m.accent, on: isEnabled(m.id) }));
+    .map((m) => ({ id: m.id, label: m.label, icon: m.icon, accent: m.accent, core: CORE_GADGETS.has(m.id), on: isEnabled(m.id) }));
   function setEnabled(id, v) {
     enabled[id] = !!v; Store.set('gadgets', enabled);
     buildNav(); renderPill();

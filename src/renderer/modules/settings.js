@@ -4,11 +4,12 @@
   const I = window.Island;
 
   I.register({
-    id: 'settings', order: 99, label: 'Settings', icon: 'gear', accent: '#d1d1d6', height: 298, titleHTML: 'Settings',
+    id: 'settings', order: 99, label: 'Settings', icon: 'gear', accent: '#d1d1d6', height: 316, titleHTML: 'Settings',
     mount(root) {
       const sw = (k) => `<button class="sw" data-sw="${k}"></button>`;
       let mode = null; // null | 'moodle' | 'classroom'
-      let syncSt = { moodleUrl: '', moodleCount: 0, googleClientId: '', hasClientSecret: false, googleConnected: false, lastSync: 0 };
+      let profiles = [];
+      let syncSt = { moodleUrl: '', moodleCount: 0, chromeProfile: '', googleClientId: '', hasClientSecret: false, googleConnected: false, lastSync: 0 };
 
       root.innerHTML = `
         <div class="settings-wrap">
@@ -36,7 +37,11 @@
             </div>
 
             <div class="foot">
-              <span class="sync-foot">Esc closes · ‹ › keys switch view</span>
+              <div class="foot-left">
+                <button class="chip-btn" data-export title="Export settings & tasks">Export</button>
+                <button class="chip-btn" data-import title="Import backup">Import</button>
+                <span class="sync-foot"></span>
+              </div>
               <div class="foot-acts">
                 <button class="chip-btn" data-syncnow>${icon('refresh', 11)} Sync</button>
                 <button class="btn danger" data-quit>${icon('power', 13)} Quit</button>
@@ -46,13 +51,17 @@
 
           <div class="sform" data-form="moodle">
             <div class="tf-top" style="align-items:flex-start">
-              <textarea class="tf-area" rows="3" data-in="moodleUrl" placeholder="One .ics URL per line (Moodle Centros, Portada Alta, Google Calendar)…"></textarea>
+              <textarea class="tf-area" rows="3" data-in="moodleUrl" placeholder="One .ics URL per line (Moodle, Google Calendar)…"></textarea>
               <div style="display:flex;flex-direction:column;gap:6px">
                 <button class="btn accent" data-save-moodle>Save & Sync</button>
                 <button class="chip-btn" data-cancel style="height:28px">Cancel</button>
               </div>
             </div>
-            <div class="tf-hint">Pega una URL .ics por línea (Calendario → Exportar calendario → Obtener URL).</div>
+            <div class="tf-row">
+              <span class="mod-sub">Open links in:</span>
+              <select class="sel" data-prof="moodle"></select>
+            </div>
+            <div class="tf-hint">Moodle → Calendario → Exportar calendario → Obtener URL del calendario.</div>
             <div class="sync-msg" data-msg="moodle"></div>
           </div>
 
@@ -63,11 +72,14 @@
               <button class="round sm" data-cancel title="Cancel">${icon('x', 14)}</button>
             </div>
             <div class="tf-row">
-              <input class="tf-text" type="password" data-in="clientSecret" placeholder="Client Secret (optional for Desktop OAuth)">
+              <input class="tf-text" type="password" data-in="clientSecret" placeholder="Client Secret (optional)">
               <button class="chip-btn" data-save-google>Save</button>
               <button class="chip-btn" data-disconnect-google hidden>Disconnect</button>
             </div>
-            <div class="tf-hint">Google Cloud Console → Classroom API → OAuth Client ID (Desktop app).</div>
+            <div class="tf-row">
+              <span class="mod-sub">Open links in:</span>
+              <select class="sel" data-prof="classroom"></select>
+            </div>
             <div class="sync-msg" data-msg="classroom"></div>
           </div>
         </div>`;
@@ -84,11 +96,29 @@
       const inMoodle = root.querySelector('[data-in=moodleUrl]');
       const inCid = root.querySelector('[data-in=clientId]');
       const inSec = root.querySelector('[data-in=clientSecret]');
+      const profSels = root.querySelectorAll('[data-prof]');
+
+      const fillProfiles = () => {
+        const cur = syncSt.chromeProfile || '';
+        const opts = `<option value="">Default browser</option>` +
+          profiles.map((p) => `<option value="${p.id.replace(/"/g, '&quot;')}">${p.label.replace(/</g, '&lt;')}</option>`).join('');
+        profSels.forEach((sel) => {
+          sel.innerHTML = opts;
+          const exact = profiles.find((p) => p.id === cur) || profiles.find((p) => cur && p.id.endsWith(':' + cur));
+          sel.value = exact ? exact.id : '';
+        });
+      };
+
+      const tileHTML = (g) =>
+        `<button class="gtile ${g.on ? 'on' : ''}" data-gadget="${g.id}" style="--gc:${g.accent || '#30d158'}">` +
+        `${icon(g.icon || 'gear', 13)}<span>${g.label}</span></button>`;
 
       const drawGadgets = () => {
-        gl.innerHTML = I.gadgets().map((g) =>
-          `<button class="gtile ${g.on ? 'on' : ''}" data-gadget="${g.id}" style="--gc:${g.accent || '#30d158'}">` +
-          `${icon(g.icon || 'gear', 13)}<span>${g.label}</span></button>`).join('');
+        const list = I.gadgets();
+        const core = list.filter((g) => g.core);
+        const extras = list.filter((g) => !g.core);
+        gl.innerHTML = core.map(tileHTML).join('') +
+          (extras.length ? `<div class="gdiv">Extras</div>` + extras.map(tileHTML).join('') : '');
       };
 
       const refresh = () => {
@@ -114,6 +144,7 @@
           inCid.value = syncSt.googleClientId || '';
           inSec.value = syncSt.hasClientSecret ? '__KEEP__' : '';
         }
+        fillProfiles();
         refresh();
         if (m === 'moodle') inMoodle.focus();
         if (m === 'classroom') inCid.focus();
@@ -128,18 +159,21 @@
         else if (b.hasAttribute('data-cancel')) { mode = null; }
         else if (b.hasAttribute('data-save-moodle')) {
           msgMoodle.textContent = 'Syncing calendars…';
-          syncSt = await window.api.syncSave({ moodleUrl: inMoodle.value });
+          const prof = root.querySelector('[data-prof=moodle]').value;
+          syncSt = await window.api.syncSave({ moodleUrl: inMoodle.value, chromeProfile: prof });
           const res = await window.api.syncNow();
           if (res && res.status) syncSt = res.status;
           msgMoodle.textContent = res && res.errors && res.errors.length
             ? res.errors.join(' · ')
             : `Synced ${(res?.tasks || []).length} tasks from ${syncSt.moodleCount || 0} calendar(s).`;
         } else if (b.hasAttribute('data-save-google')) {
-          syncSt = await window.api.syncSave({ googleClientId: inCid.value, googleClientSecret: inSec.value });
+          const prof = root.querySelector('[data-prof=classroom]').value;
+          syncSt = await window.api.syncSave({ googleClientId: inCid.value, googleClientSecret: inSec.value, chromeProfile: prof });
           msgClass.textContent = 'Credentials saved.';
         } else if (b.hasAttribute('data-connect-google')) {
           msgClass.textContent = 'Complete sign-in in your browser…';
-          syncSt = await window.api.syncSave({ googleClientId: inCid.value, googleClientSecret: inSec.value });
+          const prof = root.querySelector('[data-prof=classroom]').value;
+          syncSt = await window.api.syncSave({ googleClientId: inCid.value, googleClientSecret: inSec.value, chromeProfile: prof });
           try {
             const out = await window.api.syncGoogleConnect();
             if (out && out.status) syncSt = out.status;
@@ -151,6 +185,24 @@
         } else if (b.hasAttribute('data-disconnect-google')) {
           syncSt = await window.api.syncGoogleDisconnect();
           msgClass.textContent = 'Google Classroom disconnected.';
+        } else if (b.hasAttribute('data-export')) {
+          const data = {};
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith('island:')) data[k] = localStorage.getItem(k);
+          }
+          const ok = await window.api.backupExport(JSON.stringify({ app: 'dynamic-island-win', version: 1, data }, null, 2));
+          if (ok) { syncFoot.textContent = 'Backup saved'; setTimeout(() => { syncFoot.textContent = ''; }, 2500); }
+        } else if (b.hasAttribute('data-import')) {
+          try {
+            const parsed = await window.api.backupImport();
+            if (parsed && parsed.data && typeof parsed.data === 'object') {
+              for (const [k, v] of Object.entries(parsed.data)) {
+                if (k.startsWith('island:') && typeof v === 'string') localStorage.setItem(k, v);
+              }
+              location.reload();
+            }
+          } catch { syncFoot.textContent = 'Invalid backup file'; setTimeout(() => { syncFoot.textContent = ''; }, 2500); }
         } else if (b.hasAttribute('data-syncnow')) {
           syncFoot.textContent = 'Syncing…';
           const res = await window.api.syncNow();
@@ -158,7 +210,7 @@
           syncFoot.textContent = res?.errors?.length
             ? res.errors[0]
             : `Synced ${res?.tasks?.length || 0} tasks`;
-          setTimeout(() => { syncFoot.textContent = 'Esc closes · ‹ › keys switch view'; }, 3500);
+          setTimeout(() => { syncFoot.textContent = ''; }, 3500);
         } else if (b.hasAttribute('data-login')) {
           const on = !b.classList.contains('on'); b.classList.toggle('on', on); window.api.setLogin(on);
         } else if (b.hasAttribute('data-quit')) window.api.quit();
@@ -166,7 +218,8 @@
       });
 
       refresh();
-      window.api.syncStatus().then((st) => { if (st) { syncSt = st; refresh(); } }).catch(() => {});
+      window.api.syncStatus().then((st) => { if (st) { syncSt = st; fillProfiles(); refresh(); } }).catch(() => {});
+      window.api.browserProfiles().then((list) => { if (Array.isArray(list)) { profiles = list; fillProfiles(); } }).catch(() => {});
       window.api.getLogin().then((v) => {
         if (v === null || v === undefined) return;
         root.querySelector('[data-loginrow]').hidden = false;

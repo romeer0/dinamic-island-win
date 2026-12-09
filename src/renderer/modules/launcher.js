@@ -6,10 +6,10 @@
   const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   const DEFAULTS = [
-    { id: '1', name: 'Portada Alta', target: 'https://ciclos.iesportada.org', color: '#30d158' },
-    { id: '2', name: 'Moodle Centros', target: 'https://educacionadistancia.juntadeandalucia.es/centros/malaga/', color: '#ff9f0a' },
-    { id: '3', name: 'Classroom', target: 'https://classroom.google.com', color: '#0a84ff' },
-    { id: '4', name: 'GitHub', target: 'https://github.com', color: '#d1d1d6' },
+    { id: '1', name: 'Classroom', target: 'https://classroom.google.com', color: '#0a84ff' },
+    { id: '2', name: 'GitHub', target: 'https://github.com', color: '#d1d1d6' },
+    { id: '3', name: 'YouTube', target: 'https://www.youtube.com', color: '#ff375f' },
+    { id: '4', name: 'ChatGPT', target: 'https://chatgpt.com', color: '#30d158' },
     { id: '5', name: 'VS Code', target: 'code', color: '#38bdf8' },
     { id: '6', name: 'Terminal', target: 'wt', color: '#bf5af2' },
   ];
