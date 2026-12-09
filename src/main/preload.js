@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('api', {
   lastMedia: () => ipcRenderer.invoke('media:last'),
   onForeground: (cb) => ipcRenderer.on('fg', (_e, v) => cb(!!v)),
   lastForeground: () => ipcRenderer.invoke('fg:last'),
+  onFullscreen: (cb) => ipcRenderer.on('fullscreen', (_e, v) => cb(!!v)),
+  lastFullscreen: () => ipcRenderer.invoke('fullscreen:last'),
   onSystemAway: (cb) => ipcRenderer.on('system:away', (_e, v) => cb(!!v)),
   onSystemWake: (cb) => ipcRenderer.on('system:wake', () => cb()),
   onNotifyClick: (cb) => ipcRenderer.on('notify:click', (_e, view) => cb(view)),

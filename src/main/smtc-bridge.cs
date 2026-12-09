@@ -29,6 +29,34 @@ internal static class Program {
   [DllImport("user32.dll")]
   private static extern bool IsWindowVisible(IntPtr h);
 
+  [DllImport("shell32.dll")]
+  private static extern int SHQueryUserNotificationState(out int pquns);
+
+  [DllImport("user32.dll")]
+  private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+  [DllImport("user32.dll")]
+  private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+
+  [DllImport("user32.dll")]
+  private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+
+  [DllImport("user32.dll")]
+  private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+  [StructLayout(LayoutKind.Sequential)]
+  private struct RECT {
+    public int Left, Top, Right, Bottom;
+  }
+
+  [StructLayout(LayoutKind.Sequential)]
+  private struct MONITORINFO {
+    public int cbSize;
+    public RECT rcMonitor;
+    public RECT rcWork;
+    public int dwFlags;
+  }
+
   private static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
   private static readonly object OutLock = new object();
 
@@ -36,18 +64,67 @@ internal static class Program {
   private static bool _needThumb = false;
   private static int _thumbTries = 0;
 
-  private static bool HasActiveAppWindow(uint selfPid) {
+  private static void GetForegroundState(uint selfPid, out bool inWindow, out bool fullscreen) {
+    inWindow = false;
+    fullscreen = false;
+
+    int quns = 0;
+    int qHr = -1;
+    try { qHr = SHQueryUserNotificationState(out quns); } catch { }
+    if (qHr == 0 && (quns == 3 || quns == 4)) {
+      inWindow = true;
+      fullscreen = true;
+      return;
+    }
+
     IntPtr h = GetForegroundWindow();
-    if (h == IntPtr.Zero || !IsWindowVisible(h) || IsIconic(h)) return false;
+    if (h == IntPtr.Zero || !IsWindowVisible(h) || IsIconic(h)) return;
     uint pid = 0;
     GetWindowThreadProcessId(h, out pid);
-    if (pid == 0 || (selfPid != 0 && pid == selfPid)) return false;
+    if (pid == 0 || (selfPid != 0 && pid == selfPid)) return;
+
     var sb = new StringBuilder(128);
     GetClassName(h, sb, sb.Capacity);
     string cls = sb.ToString();
-    return cls != "Progman" && cls != "WorkerW" && cls != "Shell_TrayWnd" &&
-           cls != "Shell_SecondaryTrayWnd" && cls != "NotifyIconOverflowWindow" &&
-           cls != "TopLevelWindowForOverflowXamlIsland";
+    if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" ||
+        cls == "Shell_SecondaryTrayWnd" || cls == "NotifyIconOverflowWindow" ||
+        cls == "TopLevelWindowForOverflowXamlIsland") {
+      return;
+    }
+
+    inWindow = true;
+    if (qHr == 0 && quns == 2) {
+      fullscreen = true;
+      return;
+    }
+
+    RECT wr;
+    if (!GetWindowRect(h, out wr)) return;
+    IntPtr mon = MonitorFromWindow(h, 2);
+    if (mon == IntPtr.Zero) return;
+    var mi = new MONITORINFO { cbSize = Marshal.SizeOf(typeof(MONITORINFO)) };
+    if (!GetMonitorInfo(mon, ref mi)) return;
+
+    bool coversMon = wr.Left <= mi.rcMonitor.Left + 2 &&
+                     wr.Top <= mi.rcMonitor.Top + 2 &&
+                     wr.Right >= mi.rcMonitor.Right - 2 &&
+                     wr.Bottom >= mi.rcMonitor.Bottom - 2;
+    if (!coversMon) return;
+
+    bool hasTaskbarSpace = (mi.rcWork.Bottom < mi.rcMonitor.Bottom - 4) ||
+                           (mi.rcWork.Top > mi.rcMonitor.Top + 4) ||
+                           (mi.rcWork.Left > mi.rcMonitor.Left + 4) ||
+                           (mi.rcWork.Right < mi.rcMonitor.Right - 4);
+    if (hasTaskbarSpace) {
+      fullscreen = true;
+      return;
+    }
+
+    int style = GetWindowLong(h, -16);
+    bool normalMaximized = (style & 0x01000000) != 0 &&
+                           (style & 0x00C00000) == 0x00C00000 &&
+                           (style & 0x00040000) != 0;
+    if (!normalMaximized) fullscreen = true;
   }
 
   private static void Emit(object obj) {
@@ -198,6 +275,7 @@ internal static class Program {
     long lastPoll = -5000;
     long lastFg = -5000;
     bool? lastInWin = null;
+    bool? lastFs = null;
 
     while (true) {
       bool force = false;
@@ -211,13 +289,20 @@ internal static class Program {
         } catch { }
       }
 
-      if (sw.ElapsedMilliseconds - lastFg >= 240) {
+      if (sw.ElapsedMilliseconds - lastFg >= 150) {
         lastFg = sw.ElapsedMilliseconds;
         try {
-          bool inWin = HasActiveAppWindow(selfPid);
-          if (!lastInWin.HasValue || lastInWin.Value != inWin) {
+          bool inWin;
+          bool fs;
+          GetForegroundState(selfPid, out inWin, out fs);
+          if (!lastInWin.HasValue || lastInWin.Value != inWin || !lastFs.HasValue || lastFs.Value != fs) {
             lastInWin = inWin;
-            Emit(new Dictionary<string, object> { { "kind", "fg" }, { "inWindow", inWin } });
+            lastFs = fs;
+            Emit(new Dictionary<string, object> {
+              { "kind", "fg" },
+              { "inWindow", inWin },
+              { "fullscreen", fs },
+            });
           }
         } catch { }
       }

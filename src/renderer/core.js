@@ -142,7 +142,7 @@
   };
 
   // ---------------------------------------------------------------- expandir / colapsar
-  const S = { hover: false, pinned: false, busy: false, dragging: false, flashUntil: 0, expanded: false, inWindow: false, onboarding: false };
+  const S = { hover: false, pinned: false, busy: false, dragging: false, flashUntil: 0, expanded: false, inWindow: false, onboarding: false, fullscreen: false };
   let collapseTimer = 0;
 
   function updateCompact() {
@@ -159,18 +159,37 @@
     emit('expanded', v);
   }
   function update() {
+    if (S.fullscreen) {
+      clearTimeout(collapseTimer);
+      setExpanded(false);
+      return;
+    }
     const want = S.onboarding || S.pinned || S.busy || S.dragging || performance.now() < S.flashUntil ||
       (settings.expandOnHover && S.hover);
     clearTimeout(collapseTimer);
     if (want) setExpanded(true);
     else if (S.expanded) collapseTimer = setTimeout(() => { if (!wantNow()) setExpanded(false); }, 260);
   }
-  const wantNow = () => S.onboarding || S.pinned || S.busy || S.dragging || performance.now() < S.flashUntil ||
-    (settings.expandOnHover && S.hover);
+  const wantNow = () => !S.fullscreen && (S.onboarding || S.pinned || S.busy || S.dragging || performance.now() < S.flashUntil ||
+    (settings.expandOnHover && S.hover));
+
+  function setFullscreen(v) {
+    S.fullscreen = !!v;
+    if (S.fullscreen) {
+      S.hover = false;
+      S.pinned = false;
+      S.flashUntil = 0;
+      if (pinBtn) pinBtn.classList.remove('on');
+      clearTimeout(collapseTimer);
+      setExpanded(false);
+    } else {
+      update();
+    }
+  }
 
   /** Abre la isla unos segundos mostrando una vista (alarmas, recordatorios…) */
   function flash(viewId, ms = 6000) {
-    if (settings.dnd) return;
+    if (settings.dnd || S.fullscreen) return;
     if (viewId) show(viewId);
     S.flashUntil = performance.now() + ms;
     update();
@@ -251,6 +270,8 @@
     window.api.onHover((h) => { S.hover = h; update(); });
     window.api.onForeground((v) => { S.inWindow = v; updateCompact(); });
     window.api.lastForeground().then((v) => { S.inWindow = !!v; updateCompact(); }).catch(() => {});
+    window.api.onFullscreen(setFullscreen);
+    window.api.lastFullscreen().then(setFullscreen).catch(() => {});
     window.api.onNotifyClick((viewId) => flash(viewId || 'todo', 9000));
 
     // enfoque en campos de texto => mantener abierta
@@ -485,6 +506,6 @@
     gadgets, isEnabled, setEnabled, openOnboarding,
     get expanded() { return S.expanded; },
     get current() { return current && current.id; },
-    notify: (title, body, view) => { if (!settings.dnd) window.api.notify(title, body, view); },
+    notify: (title, body, view) => { if (!settings.dnd && !S.fullscreen) window.api.notify(title, body, view); },
   };
 })();

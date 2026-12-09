@@ -23,6 +23,8 @@ let psFails = 0;
 let quitting = false;
 let lastMedia = null;
 let lastInWindow = false;
+let lastFullscreen = false;
+let userHidden = false;
 let wakeTimer = null;
 let syncMgr = null;
 let hover = false;
@@ -104,7 +106,7 @@ function createWindow() {
 
   // Windows puede quitar el "topmost" (p. ej. tras apps a pantalla completa)
   setInterval(() => {
-    if (win && !win.isDestroyed() && win.isVisible()) {
+    if (win && !win.isDestroyed() && win.isVisible() && !lastFullscreen) {
       win.setAlwaysOnTop(true, 'screen-saver');
       win.moveTop();
     }
@@ -115,8 +117,39 @@ function createWindow() {
   setInterval(pollCursor, 40);
 }
 
+function applyFullscreenState(fs) {
+  const next = !!fs;
+  if (next === lastFullscreen) return;
+  lastFullscreen = next;
+  if (!win || win.isDestroyed()) return;
+  win.webContents.send('fullscreen', next);
+  if (next) {
+    hover = false;
+    ignoring = true;
+    win.webContents.send('hover', false);
+    win.setIgnoreMouseEvents(true, { forward: true });
+    if (win.isVisible()) win.hide();
+  } else if (!userHidden && !win.isVisible()) {
+    win.showInactive();
+    win.setAlwaysOnTop(true, 'screen-saver');
+    win.setIgnoreMouseEvents(true, { forward: true });
+    ignoring = true;
+    hover = false;
+  }
+}
+
 function pollCursor() {
-  if (!win || win.isDestroyed() || !win.isVisible()) return;
+  if (!win || win.isDestroyed() || !win.isVisible() || lastFullscreen) {
+    if (hover && win && !win.isDestroyed()) {
+      hover = false;
+      win.webContents.send('hover', false);
+    }
+    if (!ignoring && win && !win.isDestroyed()) {
+      ignoring = true;
+      win.setIgnoreMouseEvents(true, { forward: true });
+    }
+    return;
+  }
   const p = screen.getCursorScreenPoint();
   const b = win.getBounds();
   const x = p.x - b.x;
@@ -159,7 +192,11 @@ function createTray() {
     return Menu.buildFromTemplate([
       {
         label: win && win.isVisible() ? tr.hide : tr.show,
-        click: () => { if (win) (win.isVisible() ? win.hide() : win.showInactive()); },
+        click: () => {
+          if (!win) return;
+          if (win.isVisible()) { userHidden = true; win.hide(); }
+          else { userHidden = false; if (!lastFullscreen) win.showInactive(); }
+        },
       },
       ...displayMenu,
       ...(app.isPackaged ? [{
@@ -172,7 +209,11 @@ function createTray() {
       { label: tr.quit, click: () => { quitting = true; app.quit(); } },
     ]);
   };
-  tray.on('click', () => { if (win) (win.isVisible() ? win.hide() : win.showInactive()); });
+  tray.on('click', () => {
+    if (!win) return;
+    if (win.isVisible()) { userHidden = true; win.hide(); }
+    else { userHidden = false; if (!lastFullscreen) win.showInactive(); }
+  });
   tray.on('right-click', () => tray.popUpContextMenu(menu()));
 }
 
@@ -206,6 +247,9 @@ function startMedia() {
       if (msg && msg.kind === 'fg') {
         lastInWindow = !!msg.inWindow;
         if (win && !win.isDestroyed()) win.webContents.send('fg', lastInWindow);
+        if (Object.prototype.hasOwnProperty.call(msg, 'fullscreen')) {
+          applyFullscreenState(msg.fullscreen);
+        }
       } else {
         lastMedia = msg;
         if (win && !win.isDestroyed()) win.webContents.send('media', lastMedia);
@@ -233,6 +277,7 @@ ipcMain.on('island:rect', (_e, r) => {
 ipcMain.on('media:cmd', (_e, cmd, arg) => sendMedia(String(cmd), arg));
 ipcMain.handle('media:last', () => lastMedia);
 ipcMain.handle('fg:last', () => lastInWindow);
+ipcMain.handle('fullscreen:last', () => lastFullscreen);
 
 ipcMain.handle('file:icon', async (_e, p) => {
   try {
@@ -276,7 +321,8 @@ ipcMain.on('notify', (_e, n) => {
       icon: ICON,
     });
     notif.on('click', () => {
-      if (win && !win.isDestroyed()) {
+      if (win && !win.isDestroyed() && !lastFullscreen) {
+        userHidden = false;
         win.showInactive();
         win.webContents.send('notify:click', String(n.view || 'todo'));
       }
@@ -621,7 +667,7 @@ function setupPowerMonitor() {
       wakeTimer = setTimeout(() => {
         if (win && !win.isDestroyed()) {
           placeWindow();
-          win.setAlwaysOnTop(true, 'screen-saver');
+          if (!lastFullscreen) win.setAlwaysOnTop(true, 'screen-saver');
           win.webContents.send('system:wake');
           runSync().catch(() => {});
         }
@@ -660,6 +706,6 @@ app.whenReady().then(() => {
   screen.on('display-added', placeWindow);
   screen.on('display-removed', placeWindow);
 });
-app.on('second-instance', () => { if (win) win.showInactive(); });
+app.on('second-instance', () => { if (win && !lastFullscreen) { userHidden = false; win.showInactive(); } });
 app.on('before-quit', () => { quitting = true; if (ps) ps.kill(); });
 app.on('window-all-closed', () => { if (quitting) app.quit(); });
