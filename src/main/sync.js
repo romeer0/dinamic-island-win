@@ -11,6 +11,8 @@ const SCOPES = [
   'https://www.googleapis.com/auth/classroom.courses.readonly',
   'https://www.googleapis.com/auth/classroom.coursework.me.readonly',
 ].join(' ');
+// Optional Cloudflare Worker URL (see cloud/oauth-worker/README.md) for 1-click OAuth/AI without personal keys.
+const DEFAULT_PROXY_URL = '';
 
 function base64url(buf) {
   return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
@@ -29,6 +31,7 @@ class SyncManager {
       moodleUrl: '',
       chromeProfile: '',
       displayId: '',
+      proxyUrl: '',
       googleClientId: '',
       googleClientSecret: '',
       googleTokensEnc: null,
@@ -80,12 +83,19 @@ class SyncManager {
     this._save();
   }
 
+  _proxyUrl() {
+    return String(this.cfg.proxyUrl || DEFAULT_PROXY_URL || '').trim().replace(/\/+$/, '');
+  }
+
   getStatus() {
     const tokens = this._getTokens();
+    const proxyUrl = this._proxyUrl();
     return {
       moodleUrl: this.cfg.moodleUrl || '',
       moodleCount: parseIcalUrls(this.cfg.moodleUrl).length,
       chromeProfile: this.getChromeProfile(),
+      proxyUrl: this.cfg.proxyUrl || '',
+      hasProxy: !!proxyUrl,
       googleClientId: this.cfg.googleClientId || '',
       hasClientSecret: !!this.cfg.googleClientSecret,
       googleConnected: !!(tokens && tokens.refresh_token),
@@ -93,9 +103,10 @@ class SyncManager {
     };
   }
 
-  saveConfig({ moodleUrl, chromeProfile, googleClientId, googleClientSecret }) {
+  saveConfig({ moodleUrl, chromeProfile, proxyUrl, googleClientId, googleClientSecret }) {
     if (typeof moodleUrl === 'string') this.cfg.moodleUrl = moodleUrl.trim();
     if (typeof chromeProfile === 'string') this.cfg.chromeProfile = chromeProfile.trim();
+    if (typeof proxyUrl === 'string') this.cfg.proxyUrl = proxyUrl.trim().replace(/\/+$/, '');
     if (typeof googleClientId === 'string') this.cfg.googleClientId = googleClientId.trim();
     if (typeof googleClientSecret === 'string' && googleClientSecret.trim() !== '__KEEP__') {
       this.cfg.googleClientSecret = googleClientSecret.trim();
@@ -137,8 +148,16 @@ class SyncManager {
 
   // ---------------------------------------------------------------- Google OAuth (PKCE + loopback)
   async connectGoogle() {
-    const clientId = (this.cfg.googleClientId || '').trim();
-    if (!clientId) throw new Error('Enter your Google OAuth Client ID first.');
+    let clientId = (this.cfg.googleClientId || '').trim();
+    const proxy = this._proxyUrl();
+    const usingProxy = !clientId && !!proxy;
+    if (usingProxy) {
+      const r = await fetch(`${proxy}/oauth/client-id`);
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.clientId) throw new Error(d.error || 'OAuth proxy did not return a Client ID.');
+      clientId = String(d.clientId).trim();
+    }
+    if (!clientId) throw new Error('Enter your Google OAuth Client ID (or OAuth proxy URL) first.');
 
     if (this.oauthServer) {
       try { this.oauthServer.close(); } catch { /* */ }
@@ -177,22 +196,30 @@ class SyncManager {
 
           const port = server.address().port;
           const redirectUri = `http://127.0.0.1:${port}/callback`;
-          const body = new URLSearchParams({
-            client_id: clientId,
-            code,
-            code_verifier: verifier,
-            grant_type: 'authorization_code',
-            redirect_uri: redirectUri,
-          });
-          if (this.cfg.googleClientSecret) {
-            body.set('client_secret', this.cfg.googleClientSecret);
+          let tokenRes;
+          if (usingProxy) {
+            tokenRes = await fetch(`${proxy}/oauth/exchange`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ code, code_verifier: verifier, redirect_uri: redirectUri }),
+            });
+          } else {
+            const body = new URLSearchParams({
+              client_id: clientId,
+              code,
+              code_verifier: verifier,
+              grant_type: 'authorization_code',
+              redirect_uri: redirectUri,
+            });
+            if (this.cfg.googleClientSecret) {
+              body.set('client_secret', this.cfg.googleClientSecret);
+            }
+            tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+              body,
+            });
           }
-
-          const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body,
-          });
           const data = await tokenRes.json();
           if (!tokenRes.ok || !data.access_token) {
             throw new Error(data.error_description || data.error || 'Token exchange failed');
@@ -245,19 +272,29 @@ class SyncManager {
     if (tokens.access_token && tokens.expires_at && Date.now() < tokens.expires_at) {
       return tokens.access_token;
     }
-    const body = new URLSearchParams({
-      client_id: this.cfg.googleClientId,
-      refresh_token: tokens.refresh_token,
-      grant_type: 'refresh_token',
-    });
-    if (this.cfg.googleClientSecret) {
-      body.set('client_secret', this.cfg.googleClientSecret);
+    const proxy = this._proxyUrl();
+    let res;
+    if (!this.cfg.googleClientId && proxy) {
+      res = await fetch(`${proxy}/oauth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: tokens.refresh_token }),
+      });
+    } else {
+      const body = new URLSearchParams({
+        client_id: this.cfg.googleClientId,
+        refresh_token: tokens.refresh_token,
+        grant_type: 'refresh_token',
+      });
+      if (this.cfg.googleClientSecret) {
+        body.set('client_secret', this.cfg.googleClientSecret);
+      }
+      res = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body,
+      });
     }
-    const res = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body,
-    });
     const data = await res.json();
     if (!res.ok || !data.access_token) {
       throw new Error(data.error_description || data.error || 'Could not refresh Google token');
@@ -432,6 +469,7 @@ class SyncManager {
       provider: this.cfg.aiProvider || 'gemini',
       model: this.cfg.aiModel || 'gemini-2.5-flash',
       hasApiKey: !!this._getAiKey(),
+      hasProxy: !!this._proxyUrl(),
       ollamaUrl: this.cfg.ollamaUrl || 'http://127.0.0.1:11434',
       ollamaModel: this.cfg.ollamaModel || '',
     };
@@ -494,20 +532,27 @@ class SyncManager {
     }
 
     const key = this._getAiKey();
-    if (!key) throw new Error('Configura tu API key de Gemini en Setup (es gratis).');
+    const proxy = this._proxyUrl();
+    if (!key && !proxy) throw new Error('Configure a Gemini API key in Setup (free) or run Ollama locally.');
     const model = (this.cfg.aiModel || 'gemini-2.5-flash').trim();
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYS }] },
-        contents: list.map((m) => ({
-          role: m.role === 'assistant' ? 'model' : 'user',
-          parts: [{ text: String(m.content || '') }],
-        })),
-      }),
-    });
+    const payload = {
+      systemInstruction: { parts: [{ text: SYS }] },
+      contents: list.map((m) => ({
+        role: m.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: String(m.content || '') }],
+      })),
+    };
+    const res = key
+      ? await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+      : await fetch(`${proxy}/ai/gemini`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model, payload }),
+        });
     const data = await res.json();
     if (!res.ok) {
       throw new Error(data.error?.message || `Gemini HTTP ${res.status}`);

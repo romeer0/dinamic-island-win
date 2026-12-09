@@ -41,6 +41,7 @@
               <div class="foot-left">
                 <button class="chip-btn" data-export title="Export settings & tasks">Export</button>
                 <button class="chip-btn" data-import title="Import backup">Import</button>
+                <button class="chip-btn" data-wizard title="Run setup wizard">Wizard</button>
                 <span class="sync-foot"></span>
               </div>
               <div class="foot-acts">
@@ -212,6 +213,9 @@
             ? res.errors[0]
             : `Synced ${res?.tasks?.length || 0} tasks`;
           setTimeout(() => { syncFoot.textContent = ''; }, 3500);
+        } else if (b.hasAttribute('data-wizard')) {
+          if (I.openOnboarding) I.openOnboarding();
+          return;
         } else if (b.hasAttribute('data-login')) {
           const on = !b.classList.contains('on'); b.classList.toggle('on', on); window.api.setLogin(on);
         } else if (b.hasAttribute('data-quit')) window.api.quit();

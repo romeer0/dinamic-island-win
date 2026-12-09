@@ -28,7 +28,7 @@
     el.wrap.classList.toggle('setup', setup);
     const isOllama = cfg.provider === 'ollama';
     el.badge.textContent = isOllama ? `Ollama${cfg.ollamaModel ? ' · ' + cfg.ollamaModel : ''}` : 'Gemini';
-    el.badge.classList.toggle('ready', isOllama || cfg.hasApiKey);
+    el.badge.classList.toggle('ready', isOllama || cfg.hasApiKey || cfg.hasProxy);
     el.sendBtn.disabled = thinking;
     el.provBtns.forEach((b) => b.classList.toggle('on', b.dataset.p === cfg.provider));
     el.gPanel.hidden = isOllama;
@@ -185,7 +185,17 @@
         setTimeout(() => { cp.innerHTML = icon('copy', 11); }, 800);
       });
 
-      window.api.aiConfig().then((c) => { if (c) { cfg = c; render(); } }).catch(() => {});
+      window.api.aiConfig().then(async (c) => {
+        if (!c) return;
+        cfg = c;
+        if (c.provider === 'gemini' && !c.hasApiKey && !c.hasProxy && !c.ollamaModel) {
+          const models = await window.api.aiOllamaModels().catch(() => []);
+          if (models.length) {
+            cfg = await window.api.aiSave({ provider: 'ollama', ollamaModel: models[0] }).catch(() => cfg);
+          }
+        }
+        render();
+      }).catch(() => {});
       render();
     },
   });

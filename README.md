@@ -16,8 +16,8 @@ Notch interactivo estilo iPhone fijo en la parte superior central de Windows, co
 - **TodoList + Moodle & Classroom**:
   - Contador de tareas pendientes (*Tasks To Do*), fecha/hora, notificaciones nativas de Windows al vencer y recordatorio automático al encender o desbloquear el portátil si alguna venció mientras estaba cerrado.
   - Sincronización con calendarios **Moodle (`.ics`)** (con filtro de tareas, síntesis de asignatura y enlace directo) y **Google Classroom** (OAuth 2.0 PKCE).
-- **Weather**: previsión actual y por horas vía **Open-Meteo** con tema visual dinámico según el clima y buscador de ciudad.
-- **AI Chat**: mini chat de IA para preguntas rápidas compatible con **Gemini API** (clave gratuita) y **Ollama** en local.
+- **Weather**: previsión actual y por horas vía **Open-Meteo** con detección automática de ciudad por IP y buscador manual.
+- **AI Chat**: mini chat de IA para preguntas rápidas compatible con **Gemini API** (clave gratuita o proxy) y **Ollama** en local (autodetección sin configuración si está activo en `127.0.0.1:11434`).
 - **Focus (Pomodoro / Temporizador)**: presets rápidos (`5m`, `15m`, `25m`, `Break`), sonido al terminar y temporizador visible en la píldora colapsada.
 - **Clipboard**: historial automático de los últimos 15 textos copiados con copiado en un clic.
 - **Notes**: bloc de notas rápido con autoguardado.
@@ -25,12 +25,14 @@ Notch interactivo estilo iPhone fijo en la parte superior central de Windows, co
 - **Launcher**: accesos directos editables a tus webs y aplicaciones diarias (VS Code, Terminal, Moodle, GitHub…).
 - **Stats**: monitor ligero en tiempo real de CPU, RAM y tiempo encendido.
 - **Colors**: cuentagotas de pantalla (`EyeDropper`) con copia instantánea en `#HEX`, `RGB` y `HSL` e historial de colores.
+- **Asistente de bienvenida (Onboarding)**: guía en 3 pasos en el primer arranque (ciudad/clima, Moodle/Classroom opcional y preferencias básicas), accesible de nuevo desde *Settings → Wizard*.
 - **Settings y bandeja del sistema**: tarjetas translúcidas, cuadrícula de gadgets (*Core* + *Extras*), soporte multimonitor, selector de perfil Chrome/Edge, copia de seguridad `.json`, estilo de navegación y autoarranque con Windows.
 
 ## Arquitectura y decisiones técnicas
 
 - **Sin bundler ni módulos nativos**: Electron puro (`contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`) y CSP estricta en `index.html`.
 - **Módulos desacoplados**: cada vista se registra mediante `Island.register({ id, order, label, icon, accent, height, ... })`.
+- **Proxy OAuth / Gemini opcional (`cloud/oauth-worker/`)**: Cloudflare Worker gratuito listo para desplegar (`worker.js` + `wrangler.toml`) si deseas ofrecer conexión 1-click a Google Classroom (PKCE) o Gemini sin que cada usuario cree su propio proyecto de Google Cloud.
 - **Configuración privada fuera del repo**: los tokens de sincronización se guardan en `%APPDATA%/dynamic-island-win/sync-config.json` (cifrando tokens OAuth con `safeStorage` de Electron cuando está disponible).
 
 ## Estructura del proyecto
@@ -39,6 +41,7 @@ Notch interactivo estilo iPhone fijo en la parte superior central de Windows, co
 dynamic-island/
 ├─ package.json
 ├─ assets/               icon.png, tray.png
+├─ cloud/oauth-worker/   worker.js · wrangler.toml · README.md
 └─ src/
    ├─ main/              main.js · preload.js · sync.js · smtc-bridge.cs · smtc-bridge.exe
    └─ renderer/          index.html · styles.css · icons.js · core.js · boot.js

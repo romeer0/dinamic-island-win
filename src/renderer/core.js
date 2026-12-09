@@ -141,7 +141,7 @@
   };
 
   // ---------------------------------------------------------------- expandir / colapsar
-  const S = { hover: false, pinned: false, busy: false, dragging: false, flashUntil: 0, expanded: false, inWindow: false };
+  const S = { hover: false, pinned: false, busy: false, dragging: false, flashUntil: 0, expanded: false, inWindow: false, onboarding: false };
   let collapseTimer = 0;
 
   function updateCompact() {
@@ -158,13 +158,13 @@
     emit('expanded', v);
   }
   function update() {
-    const want = S.pinned || S.busy || S.dragging || performance.now() < S.flashUntil ||
+    const want = S.onboarding || S.pinned || S.busy || S.dragging || performance.now() < S.flashUntil ||
       (settings.expandOnHover && S.hover);
     clearTimeout(collapseTimer);
     if (want) setExpanded(true);
     else if (S.expanded) collapseTimer = setTimeout(() => { if (!wantNow()) setExpanded(false); }, 260);
   }
-  const wantNow = () => S.pinned || S.busy || S.dragging || performance.now() < S.flashUntil ||
+  const wantNow = () => S.onboarding || S.pinned || S.busy || S.dragging || performance.now() < S.flashUntil ||
     (settings.expandOnHover && S.hover);
 
   /** Abre la isla unos segundos mostrando una vista (alarmas, recordatorios…) */
@@ -256,8 +256,12 @@
       }, 50);
     });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { setPinned(false); document.activeElement && document.activeElement.blur(); }
-      if (e.target.matches('input, textarea')) return;
+      if (e.key === 'Escape') {
+        if (S.onboarding) closeOnboarding(true);
+        setPinned(false);
+        document.activeElement && document.activeElement.blur();
+      }
+      if (e.target.matches('input, textarea') || S.onboarding) return;
       if (e.key === 'ArrowLeft') step(-1);
       if (e.key === 'ArrowRight') step(1);
     });
@@ -290,6 +294,165 @@
     };
     new ResizeObserver(report).observe(islandEl);
     report();
+    maybeStartOnboarding();
+  }
+
+  // ---------------------------------------------------------------- onboarding (3-step wizard)
+  let obStep = 0;
+  function closeOnboarding(markDone = true) {
+    if (markDone) Store.set('onboarded', true);
+    S.onboarding = false;
+    S.busy = false;
+    const ob = $('#onboard');
+    if (ob) { ob.hidden = true; ob.innerHTML = ''; }
+    islandEl.classList.remove('onboarding');
+    if (current) show(current.id);
+    update();
+  }
+
+  function maybeStartOnboarding() {
+    if (Store.get('onboarded', false)) return;
+    const hasLocal = Store.get('lastView', null) || Store.get('tasks', null) ||
+      Store.get('settings', null) || Store.get('weatherLoc', null);
+    if (hasLocal) { Store.set('onboarded', true); return; }
+    window.api.syncStatus().then((st) => {
+      if (st && (st.moodleUrl || st.googleConnected)) Store.set('onboarded', true);
+      else openOnboarding();
+    }).catch(() => openOnboarding());
+  }
+
+  async function openOnboarding() {
+    const ob = $('#onboard');
+    if (!ob) return;
+    S.onboarding = true;
+    obStep = 1;
+    islandEl.classList.add('onboarding');
+    ob.hidden = false;
+    headTitle.innerHTML = 'Welcome <span class="g">to Island</span>';
+    root.style.setProperty('--h', '274px');
+    update();
+
+    let cityLoc = Store.get('weatherLoc', null);
+    let syncSt = await window.api.syncStatus().catch(() => ({}));
+    let profiles = await window.api.browserProfiles().catch(() => []);
+    let cityMsg = '';
+    let syncMsg = '';
+
+    const draw = () => {
+      const stepDots = [1, 2, 3].map((n) => `<i class="${n === obStep ? 'on' : ''}"></i>`).join('');
+      if (obStep === 1) {
+        ob.innerHTML = `
+          <div class="ob-head"><span class="ob-k">Step 1 of 3 · Weather</span><div class="ob-steps">${stepDots}</div></div>
+          <div class="ob-title">Where are you located?</div>
+          <div class="ob-sub">Used for live Weather conditions. Auto-detected on startup, or set your city below.</div>
+          <div class="tf-top">
+            <input class="tf-text" id="obCity" placeholder="City name (e.g. Madrid, London)…" value="${(cityLoc?.name || '').replace(/"/g, '&quot;')}">
+            <button class="chip-btn" id="obFind">Detect / Search</button>
+          </div>
+          <div class="ob-msg" id="obMsg">${cityMsg}</div>
+          <div class="ob-foot">
+            <button class="chip-btn" id="obSkip">Skip</button>
+            <button class="btn accent" id="obNext">Next</button>
+          </div>`;
+        const cIn = $('#obCity');
+        $('#obFind').onclick = async () => {
+          const q = cIn.value.trim();
+          $('#obMsg').textContent = q ? 'Searching city…' : 'Detecting location…';
+          try {
+            const loc = q ? await window.api.weatherGeocode(q) : await window.api.weatherAutoLoc();
+            if (loc && loc.name) {
+              cityLoc = loc;
+              cIn.value = loc.name;
+              emit('weather:loc', loc);
+              cityMsg = `Location set to ${loc.name}`;
+            } else {
+              cityMsg = 'City not found.';
+            }
+          } catch { cityMsg = 'Could not detect city right now.'; }
+          $('#obMsg').textContent = cityMsg;
+        };
+        $('#obNext').onclick = async () => {
+          const q = cIn.value.trim();
+          if (q && (!cityLoc || q.toLowerCase() !== String(cityLoc.name || '').toLowerCase())) {
+            try {
+              const loc = await window.api.weatherGeocode(q);
+              if (loc && loc.name) { cityLoc = loc; emit('weather:loc', loc); }
+            } catch { /* ignore */ }
+          } else if (!cityLoc) {
+            window.api.weatherAutoLoc().then((loc) => { if (loc) emit('weather:loc', loc); }).catch(() => {});
+          }
+          obStep = 2; draw();
+        };
+      } else if (obStep === 2) {
+        const curProf = syncSt.chromeProfile || '';
+        const profOpts = '<option value="">Default browser</option>' +
+          (Array.isArray(profiles) ? profiles : []).map((p) =>
+            `<option value="${p.id.replace(/"/g, '&quot;')}" ${p.id === curProf ? 'selected' : ''}>${p.label.replace(/</g, '&lt;')}</option>`).join('');
+        ob.innerHTML = `
+          <div class="ob-head"><span class="ob-k">Step 2 of 3 · Sync (Optional)</span><div class="ob-steps">${stepDots}</div></div>
+          <div class="ob-title">Connect Moodle &amp; Classroom</div>
+          <div class="ob-sub">Paste your Moodle calendar export URL(s) and choose the browser profile for opening tasks.</div>
+          <input class="tf-text" id="obMoodle" placeholder="Moodle .ics URL(s) — one or comma-separated (optional)" value="${(syncSt.moodleUrl || '').replace(/"/g, '&quot;')}">
+          <div class="tf-top" style="margin-top:6px">
+            <select class="sel ob-sel" id="obProf">${profOpts}</select>
+            <button class="chip-btn" id="obClass">${syncSt.googleConnected ? 'Classroom Connected' : 'Connect Classroom'}</button>
+          </div>
+          <div class="ob-msg" id="obMsg">${syncMsg}</div>
+          <div class="ob-foot">
+            <button class="chip-btn" id="obBack">Back</button>
+            <div style="display:flex;gap:8px">
+              <button class="chip-btn" id="obSkip">Skip</button>
+              <button class="btn accent" id="obNext">Next</button>
+            </div>
+          </div>`;
+        $('#obBack').onclick = () => { obStep = 1; draw(); };
+        $('#obClass').onclick = async () => {
+          syncSt = await window.api.syncSave({ moodleUrl: $('#obMoodle').value, chromeProfile: $('#obProf').value }).catch(() => syncSt);
+          if (!syncSt.googleClientId && !syncSt.hasProxy) {
+            syncMsg = 'Configure OAuth Client ID or Proxy in Settings → Classroom later.';
+            $('#obMsg').textContent = syncMsg;
+            return;
+          }
+          $('#obMsg').textContent = 'Complete sign-in in your browser…';
+          try {
+            const out = await window.api.syncGoogleConnect();
+            if (out && out.status) syncSt = out.status;
+            syncMsg = 'Google Classroom connected!';
+          } catch (e) { syncMsg = String(e.message || e); }
+          draw();
+        };
+        $('#obNext').onclick = async () => {
+          const mUrl = $('#obMoodle').value.trim();
+          const prof = $('#obProf').value;
+          if (mUrl || prof !== curProf) {
+            await window.api.syncSave({ moodleUrl: mUrl, chromeProfile: prof }).catch(() => {});
+            if (mUrl) window.api.syncNow().catch(() => {});
+          }
+          obStep = 3; draw();
+        };
+      } else {
+        ob.innerHTML = `
+          <div class="ob-head"><span class="ob-k">Step 3 of 3 · Ready</span><div class="ob-steps">${stepDots}</div></div>
+          <div class="ob-title">You&apos;re all set!</div>
+          <div class="ob-sub">Hover the top notch to expand, click the pin or press Esc to lock/close, and use Settings to enable extra gadgets (AI, Focus, Notes, Clipboard…).</div>
+          <div class="ob-toggles">
+            <label class="ob-chk"><input type="checkbox" id="obHover" ${settings.expandOnHover ? 'checked' : ''}> Expand on hover</label>
+            <label class="ob-chk"><input type="checkbox" id="obClock" ${settings.clock24 ? 'checked' : ''}> 24-hour clock</label>
+          </div>
+          <div class="ob-foot">
+            <button class="chip-btn" id="obBack">Back</button>
+            <button class="btn accent" id="obDone">Start using Island</button>
+          </div>`;
+        $('#obBack').onclick = () => { obStep = 2; draw(); };
+        $('#obHover').onchange = (e) => setSetting('expandOnHover', e.target.checked);
+        $('#obClock').onchange = (e) => setSetting('clock24', e.target.checked);
+        $('#obDone').onclick = () => closeOnboarding(true);
+      }
+      const skip = $('#obSkip');
+      if (skip) skip.onclick = () => closeOnboarding(true);
+    };
+
+    draw();
   }
 
   function applyNavStyle() {
@@ -298,7 +461,7 @@
 
   window.Island = {
     Store, on, emit, register, start, show, flash, setPill, setSetting, settings, dayKey, pad,
-    gadgets, isEnabled, setEnabled,
+    gadgets, isEnabled, setEnabled, openOnboarding,
     get expanded() { return S.expanded; },
     get current() { return current && current.id; },
     notify: (title, body, view) => { if (!settings.dnd) window.api.notify(title, body, view); },

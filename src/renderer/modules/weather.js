@@ -196,6 +196,9 @@
       });
 
       window.api.onSystemWake(() => refreshWeather());
+      I.on('weather:loc', (newLoc) => {
+        if (newLoc && Number.isFinite(newLoc.lat)) { loc = newLoc; I.Store.set('weatherLoc', loc); refreshWeather(); }
+      });
       render();
       if (needsAutoLoc) {
         needsAutoLoc = false;

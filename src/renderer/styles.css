@@ -498,4 +498,27 @@ body[data-nav=dots] .dots { display: flex; }
 .ai-bar { display: flex; gap: 6px; align-items: center; }
 .ai-bar .btn { height: 34px; width: 38px; padding: 0; }
 
+/* ------------------------------------------------------------- onboarding */
+.island.onboarding .views,
+.island.onboarding .arrow,
+.island.onboarding .nav,
+.island.onboarding .dots { display: none !important; }
+.onboard {
+  position: absolute; inset: 50px 30px 18px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.ob-head { display: flex; align-items: center; justify-content: space-between; }
+.ob-k { font-size: 11px; color: var(--green); font-weight: 600; text-transform: uppercase; letter-spacing: .5px; }
+.ob-steps { display: flex; gap: 5px; }
+.ob-steps i { width: 7px; height: 7px; border-radius: 50%; background: #3a3a3c; transition: width .2s, background .2s; }
+.ob-steps i.on { width: 18px; border-radius: 4px; background: var(--green); }
+.ob-title { font-size: 17px; font-weight: 700; letter-spacing: -.1px; }
+.ob-sub { font-size: 12px; color: var(--muted); line-height: 1.35; margin-bottom: 4px; }
+.ob-msg { font-size: 11.5px; color: #30d158; min-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ob-sel { flex: 1; max-width: none; }
+.ob-toggles { display: flex; gap: 16px; margin-top: 4px; padding: 10px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+.ob-chk { display: flex; align-items: center; gap: 7px; font-size: 12.5px; cursor: pointer; }
+.ob-chk input { accent-color: var(--green); width: 14px; height: 14px; cursor: pointer; }
+.ob-foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; }
+
 [hidden] { display: none !important; }
