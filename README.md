@@ -7,15 +7,23 @@ Notch interactivo estilo iPhone fijo en la parte superior central de Windows, co
 ## Funcionalidades
 
 - **Píldora colapsada y modo rayita**:
-  - En el escritorio muestra el anillo de batería (porcentaje real o rayo animado solo mientras carga) y la hora, más un punto rojo si hay tareas vencidas o ecualizador si suena música.
+  - En el escritorio muestra el anillo de batería (porcentaje real o rayo animado solo mientras carga) y la hora, más un punto rojo si hay tareas vencidas, ecualizador si suena música o cuenta atrás si hay un temporizador activo.
   - Al trabajar dentro de cualquier aplicación, puede reducirse automáticamente a una barra mínima (`112×6 px`) para no molestar sobre las pestañas.
+- **Modo «No molestar» (DND)** en la cabecera: silencia las notificaciones y evita aperturas automáticas mientras presentas pantalla o estudias.
 - **Click-through inteligente**: ventana transparente `alwaysOnTop` (`screen-saver`) que ignora el ratón fuera de la isla y detecta el hover mediante sondeo del cursor en el proceso principal (`40 ms`).
 - **Music (Windows SMTC)**: integración directa con el control multimedia del sistema mediante un puente persistente en **Windows PowerShell 5.1** (`smtc.ps1`) sin dependencias nativas C++ — carátula, progreso interactivo, play/pausa, anterior/siguiente, silencio y búsqueda de letras.
 - **Shelf (estante de archivos)**: arrastra archivos dentro para guardar sus rutas y arrástralos fuera hacia cualquier app o carpeta usando `webContents.startDrag`.
 - **TodoList + Moodle & Classroom**:
-  - Tareas con fecha/hora, notificaciones nativas de Windows al vencer y recordatorio automático al encender o desbloquear el portátil si alguna venció mientras estaba cerrado.
+  - Contador de tareas pendientes (*Tasks To Do*), fecha/hora, notificaciones nativas de Windows al vencer y recordatorio automático al encender o desbloquear el portátil si alguna venció mientras estaba cerrado.
   - Sincronización con calendarios **Moodle (`.ics`)** (con filtro de tareas, síntesis de asignatura y enlace directo) y **Google Classroom** (OAuth 2.0 PKCE).
 - **Weather**: previsión actual y por horas vía **Open-Meteo** con tema visual dinámico según el clima y buscador de ciudad.
+- **Focus (Pomodoro / Temporizador)**: presets rápidos (`5m`, `15m`, `25m`, `Break`), sonido al terminar y temporizador visible en la píldora colapsada.
+- **Clipboard**: historial automático de los últimos 15 textos copiados con copiado en un clic.
+- **Notes**: bloc de notas rápido con autoguardado.
+- **Schedule**: horario semanal de clases (`L–V`) mostrando la asignatura actual y la siguiente.
+- **Launcher**: accesos directos editables a tus webs y aplicaciones diarias (VS Code, Terminal, Moodle, GitHub…).
+- **Stats**: monitor ligero en tiempo real de CPU, RAM y tiempo encendido.
+- **Colors**: cuentagotas de pantalla (`EyeDropper`) con copia instantánea en `#HEX`, `RGB` y `HSL` e historial de colores.
 - **Settings y bandeja del sistema**: tarjetas translúcidas, cuadrícula de gadgets activables/desactivables, estilo de navegación (iconos o puntos) y autoarranque con Windows en la app empaquetada.
 
 ## Arquitectura y decisiones técnicas
@@ -33,7 +41,9 @@ dynamic-island/
 └─ src/
    ├─ main/              main.js · preload.js · sync.js · smtc.ps1
    └─ renderer/          index.html · styles.css · icons.js · core.js · boot.js
-      └─ modules/        music.js · shelf.js · todo.js · weather.js · settings.js
+      └─ modules/        music.js · shelf.js · todo.js · weather.js · focus.js
+                         clipboard.js · notes.js · schedule.js · launcher.js
+                         stats.js · picker.js · settings.js
 ```
 
 ## Desarrollo y empaquetado

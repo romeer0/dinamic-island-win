@@ -4,7 +4,7 @@
   const I = window.Island;
 
   I.register({
-    id: 'settings', order: 9, label: 'Settings', icon: 'gear', accent: '#d1d1d6', height: 298, titleHTML: 'Settings',
+    id: 'settings', order: 99, label: 'Settings', icon: 'gear', accent: '#d1d1d6', height: 298, titleHTML: 'Settings',
     mount(root) {
       const sw = (k) => `<button class="sw" data-sw="${k}"></button>`;
       let mode = null; // null | 'moodle' | 'classroom'

@@ -26,7 +26,7 @@
   });
 
   // ---------------------------------------------------------------- ajustes
-  const DEFAULTS = { expandOnHover: true, compactInWindow: true, clock24: true, navStyle: 'icons' };
+  const DEFAULTS = { expandOnHover: true, compactInWindow: true, clock24: true, navStyle: 'icons', dnd: false };
   const settings = { ...DEFAULTS, ...Store.get('settings', {}) };
   function setSetting(k, v) { settings[k] = v; Store.set('settings', settings); emit('settings', k, v); }
 
@@ -96,7 +96,7 @@
   const modules = [];
   const register = (m) => { modules.push(m); modules.sort((a, b) => a.order - b.order); };
   let current = null;
-  let root, islandEl, viewsEl, navEl, dotsEl, headTitle, pinBtn;
+  let root, islandEl, viewsEl, navEl, dotsEl, headTitle, pinBtn, dndBtn;
 
   function buildNav() {
     navEl.innerHTML = '';
@@ -164,6 +164,7 @@
 
   /** Abre la isla unos segundos mostrando una vista (alarmas, recordatorios…) */
   function flash(viewId, ms = 6000) {
+    if (settings.dnd) return;
     if (viewId) show(viewId);
     S.flashUntil = performance.now() + ms;
     update();
@@ -178,25 +179,36 @@
   }
 
   // ---------------------------------------------------------------- extras en la píldora
-  const pill = { playing: false, alert: false };
+  const pill = { playing: false, alert: false, timer: '' };
   function renderPill() {
     const eq = pill.playing && isEnabled('music');
     const al = pill.alert && isEnabled('todo');
+    const tm = pill.timer && isEnabled('focus') ? String(pill.timer) : '';
     $('#pillExtra').innerHTML =
+      (tm ? `<span class="pill-tmr">${tm}</span>` : '') +
       (eq ? '<span class="eq"><i></i><i></i><i></i></span>' : '') +
       (al ? '<span class="dot-alert" title="Tasks due"></span>' : '');
     if (islandEl) islandEl.classList.toggle('has-alert', al);
-    root.style.setProperty('--pw', `${156 + (eq ? 26 : 0) + (al ? 16 : 0)}px`);
+    root.style.setProperty('--pw', `${156 + (eq ? 26 : 0) + (al ? 16 : 0) + (tm ? 48 : 0)}px`);
   }
   function setPill(k, v) { pill[k] = v; renderPill(); }
+
+  function renderDnd() {
+    if (!dndBtn) return;
+    const on = !!settings.dnd;
+    dndBtn.classList.toggle('on', on);
+    dndBtn.innerHTML = window.icon(on ? 'bellOff' : 'bell', 14);
+    dndBtn.title = on ? 'Do Not Disturb (On)' : 'Do Not Disturb';
+  }
 
   // ---------------------------------------------------------------- arranque
   function start() {
     root = document.documentElement;
     islandEl = $('#island'); viewsEl = $('#views'); navEl = $('#nav'); dotsEl = $('#dots');
-    headTitle = $('#headTitle'); pinBtn = $('#pinBtn');
+    headTitle = $('#headTitle'); pinBtn = $('#pinBtn'); dndBtn = $('#dndBtn');
 
     pinBtn.innerHTML = window.icon('pin', 15);
+    renderDnd();
     $('#prevView').innerHTML = window.icon('left', 16);
     $('#nextView').innerHTML = window.icon('right', 16);
 
@@ -209,7 +221,7 @@
     });
     buildNav();
     applyNavStyle();
-    on('settings', (k) => { if (k === 'navStyle') applyNavStyle(); if (k === 'clock24') tickClock(); update(); updateCompact(); });
+    on('settings', (k) => { if (k === 'navStyle') applyNavStyle(); if (k === 'clock24') tickClock(); if (k === 'dnd') renderDnd(); update(); updateCompact(); });
 
     initBattery();
     tickClock();
@@ -221,6 +233,7 @@
     // click en la píldora -> expandir y fijar
     $('#pill').addEventListener('click', () => setPinned(true));
     pinBtn.addEventListener('click', () => setPinned(!S.pinned));
+    dndBtn.addEventListener('click', () => setSetting('dnd', !settings.dnd));
     $('#prevView').addEventListener('click', () => step(-1));
     $('#nextView').addEventListener('click', () => step(1));
 
@@ -283,6 +296,6 @@
     gadgets, isEnabled, setEnabled,
     get expanded() { return S.expanded; },
     get current() { return current && current.id; },
-    notify: (title, body, view) => window.api.notify(title, body, view),
+    notify: (title, body, view) => { if (!settings.dnd) window.api.notify(title, body, view); },
   };
 })();

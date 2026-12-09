@@ -80,8 +80,9 @@
   }
 
   function render() {
-    const today = tasks.filter((t) => (t.done ? t.doneDay === I.dayKey() : !t.due || t.due <= endOfToday()));
-    el.count.textContent = `${today.filter((t) => t.done).length}/${today.length}`;
+    const pending = tasks.filter((t) => !t.done).length;
+    el.count.textContent = String(pending);
+    el.sub.textContent = pending === 0 ? 'All Done!' : pending === 1 ? 'Task To Do' : 'Tasks To Do';
     el.edit.disabled = tasks.length === 0;
     el.edit.classList.toggle('dim', !editing);
     el.edit.lastChild.textContent = editing ? 'Done' : 'Edit Task';
@@ -263,7 +264,7 @@
           </div>
         </div>`;
       const q = (s) => root.querySelector(s);
-      el = { todo: q('.todo'), count: q('.count'), cal: q('.cal'), edit: q('[data-a=edit]'), addBtn: q('[data-a=add]'),
+      el = { todo: q('.todo'), count: q('.count'), sub: q('.sub'), cal: q('.cal'), edit: q('[data-a=edit]'), addBtn: q('[data-a=add]'),
         list: q('ul'), empty: q('.empty'), fText: q('.tf-text'), fDate: q('.tf-date'), fTime: q('.tf-time'),
         dHead: q('.td-head'), dTitle: q('.td-title'), dDesc: q('.td-desc'),
         dOpen: q('[data-a=open-url]'), dChk: q('[data-a=detail-chk]') };

@@ -1,9 +1,10 @@
 'use strict';
 const {
-  app, BrowserWindow, Tray, Menu, screen, ipcMain, shell, nativeImage, Notification, powerMonitor,
+  app, BrowserWindow, Tray, Menu, screen, ipcMain, shell, nativeImage, Notification, powerMonitor, clipboard,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const readline = require('readline');
 const { spawn } = require('child_process');
 const { SyncManager, openUrlWithProfile } = require('./sync');
@@ -295,6 +296,71 @@ ipcMain.handle('weather:geocode', async (_e, query) => {
   };
 });
 
+// ---------------------------------------------------------------- portapapeles, stats y lanzador
+let lastClip = '';
+function startClipboardWatch() {
+  try { lastClip = clipboard.readText() || ''; } catch { lastClip = ''; }
+  setInterval(() => {
+    if (quitting) return;
+    try {
+      const txt = clipboard.readText() || '';
+      if (txt && txt !== lastClip) {
+        lastClip = txt;
+        if (win && !win.isDestroyed()) win.webContents.send('clipboard:change', txt.slice(0, 2000));
+      }
+    } catch { /* ignorar */ }
+  }, 1000);
+}
+ipcMain.on('clipboard:write', (_e, txt) => {
+  const s = String(txt || '');
+  lastClip = s;
+  clipboard.writeText(s);
+});
+
+let prevCpu = null;
+function cpuSnapshot() {
+  const cpus = os.cpus();
+  let idle = 0; let total = 0;
+  for (const c of cpus) {
+    idle += c.times.idle;
+    total += c.times.user + c.times.nice + c.times.sys + c.times.idle + c.times.irq;
+  }
+  return { idle, total };
+}
+ipcMain.handle('sys:stats', () => {
+  const cur = cpuSnapshot();
+  let cpuPct = 0;
+  if (prevCpu && cur.total > prevCpu.total) {
+    cpuPct = Math.round((1 - (cur.idle - prevCpu.idle) / (cur.total - prevCpu.total)) * 100);
+  }
+  prevCpu = cur;
+  const totalMem = os.totalmem();
+  const usedMem = totalMem - os.freemem();
+  return {
+    cpu: Math.max(0, Math.min(100, cpuPct)),
+    memPct: Math.round((usedMem / totalMem) * 100),
+    memUsedGb: (usedMem / 1073741824).toFixed(1),
+    memTotalGb: (totalMem / 1073741824).toFixed(1),
+    uptimeSec: Math.floor(os.uptime()),
+  };
+});
+
+ipcMain.on('app:launch', (_e, target) => {
+  const t = String(target || '').trim();
+  if (!t) return;
+  if (/^https?:\/\//i.test(t)) {
+    const school = /iesportada\.org|juntadeandalucia\.es|classroom\.google\.com/i.test(t);
+    const profile = syncMgr ? syncMgr.getChromeProfile() : '';
+    if (school && profile) openUrlWithProfile(t, profile);
+    else shell.openExternal(t);
+    return;
+  }
+  if (fs.existsSync(t)) { shell.openPath(t); return; }
+  if (/^[a-z0-9._-]+$/i.test(t)) {
+    spawn('cmd.exe', ['/c', 'start', '', t], { windowsHide: true, detached: true, stdio: 'ignore' }).unref();
+  }
+});
+
 // ---------------------------------------------------------------- energía / autoarranque
 function setupPowerMonitor() {
   const setAway = (v) => {
@@ -335,6 +401,7 @@ app.whenReady().then(() => {
   createWindow();
   createTray();
   startMedia();
+  startClipboardWatch();
   setupPowerMonitor();
   setTimeout(() => runSync().catch(() => {}), 3500);
   setInterval(() => runSync().catch(() => {}), 15 * 60000);
