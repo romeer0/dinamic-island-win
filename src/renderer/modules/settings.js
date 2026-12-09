@@ -21,6 +21,7 @@
               <div class="srow"><span class="lbl">24-hour clock</span>${sw('clock24')}</div>
               <div class="srow"><span class="lbl">Navigation</span>
                 <div class="seg" data-seg="navStyle"><button data-v="icons">Icons</button><button data-v="dots">Dots</button></div></div>
+              <div class="srow" data-disprow hidden><span class="lbl">Display</span><select class="sel sel-sm" data-disp></select></div>
               <div class="srow" data-loginrow hidden><span class="lbl">Launch at startup</span><button class="sw" data-login></button></div>
             </div>
 
@@ -220,6 +221,16 @@
       refresh();
       window.api.syncStatus().then((st) => { if (st) { syncSt = st; fillProfiles(); refresh(); } }).catch(() => {});
       window.api.browserProfiles().then((list) => { if (Array.isArray(list)) { profiles = list; fillProfiles(); } }).catch(() => {});
+      Promise.all([window.api.listDisplays(), window.api.getDisplay()]).then(([list, cur]) => {
+        if (!Array.isArray(list) || list.length <= 1) return;
+        const row = root.querySelector('[data-disprow]');
+        const sel = root.querySelector('[data-disp]');
+        sel.innerHTML = `<option value="">Primary</option>` +
+          list.map((d) => `<option value="${d.id}">${d.label}</option>`).join('');
+        sel.value = cur || '';
+        sel.onchange = () => window.api.setDisplay(sel.value);
+        row.hidden = false;
+      }).catch(() => {});
       window.api.getLogin().then((v) => {
         if (v === null || v === undefined) return;
         root.querySelector('[data-loginrow]').hidden = false;

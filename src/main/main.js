@@ -37,15 +37,26 @@ if (!app.requestSingleInstanceLock()) {
 app.setAppUserModelId('com.example.dynamicisland');
 
 // ---------------------------------------------------------------- ventana
+function getTargetDisplay() {
+  const id = syncMgr ? syncMgr.getDisplayId() : '';
+  const all = screen.getAllDisplays();
+  if (id) {
+    const found = all.find((d) => String(d.id) === id);
+    if (found) return found;
+  }
+  return screen.getPrimaryDisplay();
+}
+
 function placeWindow() {
   if (!win || win.isDestroyed()) return;
-  const b = screen.getPrimaryDisplay().bounds;
+  const b = getTargetDisplay().bounds;
   win.setBounds({
     x: Math.round(b.x + (b.width - WIN_W) / 2),
     y: b.y,
     width: WIN_W,
     height: WIN_H,
   });
+  win.setSize(WIN_W, WIN_H);
 }
 
 function createWindow() {
@@ -123,38 +134,60 @@ function createTray() {
   if (img.isEmpty()) img = nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 });
   tray = new Tray(img);
   tray.setToolTip('Dynamic Island');
-  const menu = () => Menu.buildFromTemplate([
-    {
-      label: win && win.isVisible() ? 'Ocultar isla' : 'Mostrar isla',
-      click: () => { if (win) (win.isVisible() ? win.hide() : win.showInactive()); },
-    },
-    ...(app.isPackaged ? [{
-      label: 'Iniciar con Windows',
-      type: 'checkbox',
-      checked: app.getLoginItemSettings().openAtLogin,
-      click: (i) => app.setLoginItemSettings({ openAtLogin: i.checked }),
-    }] : []),
-    { type: 'separator' },
-    { label: 'Salir', click: () => { quitting = true; app.quit(); } },
-  ]);
+  const menu = () => {
+    const displays = screen.getAllDisplays();
+    const curId = syncMgr ? syncMgr.getDisplayId() : '';
+    const displayMenu = displays.length > 1 ? [{
+      label: 'Monitor',
+      submenu: displays.map((d, idx) => ({
+        label: `Pantalla ${idx + 1} (${d.size.width}×${d.size.height})${d.id === screen.getPrimaryDisplay().id ? ' · Principal' : ''}`,
+        type: 'radio',
+        checked: curId ? String(d.id) === curId : d.id === screen.getPrimaryDisplay().id,
+        click: () => { if (syncMgr) syncMgr.saveDisplayId(d.id); placeWindow(); },
+      })),
+    }] : [];
+    return Menu.buildFromTemplate([
+      {
+        label: win && win.isVisible() ? 'Ocultar isla' : 'Mostrar isla',
+        click: () => { if (win) (win.isVisible() ? win.hide() : win.showInactive()); },
+      },
+      ...displayMenu,
+      ...(app.isPackaged ? [{
+        label: 'Iniciar con Windows',
+        type: 'checkbox',
+        checked: app.getLoginItemSettings().openAtLogin,
+        click: (i) => app.setLoginItemSettings({ openAtLogin: i.checked }),
+      }] : []),
+      { type: 'separator' },
+      { label: 'Salir', click: () => { quitting = true; app.quit(); } },
+    ]);
+  };
   tray.on('click', () => { if (win) (win.isVisible() ? win.hide() : win.showInactive()); });
   tray.on('right-click', () => tray.popUpContextMenu(menu()));
 }
 
-// ---------------------------------------------------------------- SMTC (PowerShell)
-function scriptPath() {
-  return path.join(__dirname, 'smtc.ps1').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
+// ---------------------------------------------------------------- SMTC (puente nativo C# / fallback PowerShell)
+function unpackedPath(name) {
+  return path.join(__dirname, name).replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
 }
 
 function startMedia() {
   if (process.platform !== 'win32' || quitting) return;
-  ps = spawn('powershell.exe', [
-    '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath(),
-  ], {
-    windowsHide: true,
-    stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, ISLAND_SELF_PID: String(process.pid) },
-  });
+  const exe = unpackedPath('smtc-bridge.exe');
+  const useExe = fs.existsSync(exe);
+  ps = useExe
+    ? spawn(exe, [], {
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, ISLAND_SELF_PID: String(process.pid) },
+    })
+    : spawn('powershell.exe', [
+      '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', unpackedPath('smtc.ps1'),
+    ], {
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, ISLAND_SELF_PID: String(process.pid) },
+    });
 
   const startedAt = Date.now();
   readline.createInterface({ input: ps.stdout }).on('line', (line) => {
@@ -256,6 +289,19 @@ async function runSync() {
 
 ipcMain.handle('sync:status', () => syncMgr.getStatus());
 ipcMain.handle('sync:profiles', () => listBrowserProfiles());
+ipcMain.handle('displays:list', () => {
+  const pri = screen.getPrimaryDisplay().id;
+  return screen.getAllDisplays().map((d, idx) => ({
+    id: String(d.id),
+    label: `Display ${idx + 1} (${d.size.width}×${d.size.height})${d.id === pri ? ' · Primary' : ''}`,
+  }));
+});
+ipcMain.handle('displays:get', () => (syncMgr ? syncMgr.getDisplayId() : ''));
+ipcMain.handle('displays:set', (_e, id) => {
+  if (syncMgr) syncMgr.saveDisplayId(id);
+  placeWindow();
+  return syncMgr ? syncMgr.getDisplayId() : '';
+});
 ipcMain.handle('sync:save', (_e, cfg) => syncMgr.saveConfig(cfg || {}));
 ipcMain.handle('sync:google-connect', async () => {
   const status = await syncMgr.connectGoogle();

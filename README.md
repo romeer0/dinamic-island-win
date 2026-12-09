@@ -11,7 +11,7 @@ Notch interactivo estilo iPhone fijo en la parte superior central de Windows, co
   - Al trabajar dentro de cualquier aplicación, puede reducirse automáticamente a una barra mínima (`112×6 px`) para no molestar sobre las pestañas.
 - **Modo «No molestar» (DND)** en la cabecera: silencia las notificaciones y evita aperturas automáticas mientras presentas pantalla o estudias.
 - **Click-through inteligente**: ventana transparente `alwaysOnTop` (`screen-saver`) que ignora el ratón fuera de la isla y detecta el hover mediante sondeo del cursor en el proceso principal (`40 ms`).
-- **Music (Windows SMTC)**: integración directa con el control multimedia del sistema mediante un puente persistente en **Windows PowerShell 5.1** (`smtc.ps1`) sin dependencias nativas C++ — carátula, progreso interactivo, play/pausa, anterior/siguiente, silencio y búsqueda de letras.
+- **Music (Windows SMTC)**: integración directa con el control multimedia del sistema mediante un puente nativo compilado en C# (`smtc-bridge.exe`, 10 KB) sin dependencias C++ pesadas ni scripts PowerShell en ejecución — carátula, progreso interactivo, play/pausa, anterior/siguiente, silencio y búsqueda de letras.
 - **Shelf (estante de archivos)**: arrastra archivos dentro para guardar sus rutas y arrástralos fuera hacia cualquier app o carpeta usando `webContents.startDrag`.
 - **TodoList + Moodle & Classroom**:
   - Contador de tareas pendientes (*Tasks To Do*), fecha/hora, notificaciones nativas de Windows al vencer y recordatorio automático al encender o desbloquear el portátil si alguna venció mientras estaba cerrado.
@@ -25,7 +25,7 @@ Notch interactivo estilo iPhone fijo en la parte superior central de Windows, co
 - **Launcher**: accesos directos editables a tus webs y aplicaciones diarias (VS Code, Terminal, Moodle, GitHub…).
 - **Stats**: monitor ligero en tiempo real de CPU, RAM y tiempo encendido.
 - **Colors**: cuentagotas de pantalla (`EyeDropper`) con copia instantánea en `#HEX`, `RGB` y `HSL` e historial de colores.
-- **Settings y bandeja del sistema**: tarjetas translúcidas, cuadrícula de gadgets activables/desactivables, estilo de navegación (iconos o puntos) y autoarranque con Windows en la app empaquetada.
+- **Settings y bandeja del sistema**: tarjetas translúcidas, cuadrícula de gadgets (*Core* + *Extras*), soporte multimonitor, selector de perfil Chrome/Edge, copia de seguridad `.json`, estilo de navegación y autoarranque con Windows.
 
 ## Arquitectura y decisiones técnicas
 
@@ -40,7 +40,7 @@ dynamic-island/
 ├─ package.json
 ├─ assets/               icon.png, tray.png
 └─ src/
-   ├─ main/              main.js · preload.js · sync.js · smtc.ps1
+   ├─ main/              main.js · preload.js · sync.js · smtc-bridge.cs · smtc-bridge.exe
    └─ renderer/          index.html · styles.css · icons.js · core.js · boot.js
       └─ modules/        music.js · shelf.js · todo.js · weather.js · ai.js · focus.js
                          clipboard.js · notes.js · schedule.js · launcher.js
@@ -60,6 +60,9 @@ npm start
 
 # Generar instalador de Windows (.exe NSIS en dist/)
 npm run dist
+
+# Empaquetado para Microsoft Store (.appx / MSIX)
+npm run dist:store
 ```
 
 ## Licencia

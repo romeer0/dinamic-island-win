@@ -28,6 +28,7 @@ class SyncManager {
     const def = {
       moodleUrl: '',
       chromeProfile: '',
+      displayId: '',
       googleClientId: '',
       googleClientSecret: '',
       googleTokensEnc: null,
@@ -105,6 +106,16 @@ class SyncManager {
 
   getChromeProfile() {
     return (this.cfg.chromeProfile || '').trim();
+  }
+
+  getDisplayId() {
+    return String(this.cfg.displayId || '').trim();
+  }
+
+  saveDisplayId(id) {
+    this.cfg.displayId = String(id || '').trim();
+    this._save();
+    return this.getDisplayId();
   }
 
   isSyncedHost(rawUrl) {
