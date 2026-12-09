@@ -3,6 +3,7 @@
 (() => {
   const { icon } = window;
   const I = window.Island;
+  const { t } = window.I18n;
   const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   const DEFAULTS = [
@@ -23,7 +24,7 @@
 
   function render() {
     el.wrap.classList.toggle('adding', adding);
-    el.editBtn.textContent = editing ? 'Done' : 'Edit';
+    el.editBtn.textContent = editing ? t('lch.done') : t('lch.edit');
     el.grid.innerHTML = items.map((it) =>
       `<button class="ltile" data-id="${esc(String(it.id))}" style="--lc:${it.color || '#30d158'}" title="${esc(it.target)}">` +
         `<span class="ldot"></span><span class="lname">${esc(it.name)}</span>` +
@@ -32,16 +33,16 @@
   }
 
   I.register({
-    id: 'launcher', order: 9, label: 'Launcher', icon: 'grid', accent: '#30d158', height: 224, titleHTML: 'Launcher',
+    id: 'launcher', order: 9, label: t('lch.label'), icon: 'grid', accent: '#30d158', height: 224, titleHTML: t('lch.title'),
     mount(root) {
       root.innerHTML = `
         <div class="lch-mod">
           <div class="lch-main">
             <div class="mod-bar">
-              <span class="mod-sub">Quick apps & links</span>
+              <span class="mod-sub">${t('lch.sub')}</span>
               <div style="display:flex;gap:6px">
-                <button class="chip-btn" data-add>${icon('plus', 11)} Add</button>
-                <button class="chip-btn" data-edit>Edit</button>
+                <button class="chip-btn" data-add>${icon('plus', 11)} ${t('lch.add')}</button>
+                <button class="chip-btn" data-edit>${t('lch.edit')}</button>
               </div>
             </div>
             <div class="lgrid"></div>
@@ -49,11 +50,11 @@
 
           <div class="lch-form">
             <div class="tf-top">
-              <input class="tf-text l-name" placeholder="Name (e.g. YouTube, Spotify)" maxlength="28">
-              <button class="btn accent" data-save>Save</button>
+              <input class="tf-text l-name" placeholder="${t('lch.namePh')}" maxlength="28">
+              <button class="btn accent" data-save>${t('lch.save')}</button>
               <button class="round sm" data-cancel>${icon('x', 14)}</button>
             </div>
-            <input class="tf-text l-target" placeholder="URL (https://...) or command (code, wt, calc)">
+            <input class="tf-text l-target" placeholder="${t('lch.targetPh')}">
           </div>
         </div>`;
 

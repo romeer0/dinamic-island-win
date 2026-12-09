@@ -21,12 +21,12 @@ Notch interactivo estilo iPhone fijo en la parte superior central de Windows, co
 - **Focus (Pomodoro / Temporizador)**: presets rápidos (`5m`, `15m`, `25m`, `Break`), sonido al terminar y temporizador visible en la píldora colapsada.
 - **Clipboard**: historial automático de los últimos 15 textos copiados con copiado en un clic.
 - **Notes**: bloc de notas rápido con autoguardado.
-- **Schedule**: horario semanal de clases (`L–V`) mostrando la asignatura actual y la siguiente.
+- **Schedule**: horario semanal de clases (`L–V`) con detección automática de festivos nacionales y regionales según tu ubicación, mostrando la asignatura actual y la siguiente.
 - **Launcher**: accesos directos editables a tus webs y aplicaciones diarias (VS Code, Terminal, Moodle, GitHub…).
 - **Stats**: monitor ligero en tiempo real de CPU, RAM y tiempo encendido.
 - **Colors**: cuentagotas de pantalla (`EyeDropper`) con copia instantánea en `#HEX`, `RGB` y `HSL` e historial de colores.
 - **Asistente de bienvenida (Onboarding)**: guía en 3 pasos en el primer arranque (ciudad/clima, Moodle/Classroom opcional y preferencias básicas), accesible de nuevo desde *Settings → Wizard*.
-- **Settings y bandeja del sistema**: tarjetas translúcidas, cuadrícula de gadgets (*Core* + *Extras*), soporte multimonitor, selector de perfil Chrome/Edge, copia de seguridad `.json`, estilo de navegación y autoarranque con Windows.
+- **Settings y bandeja del sistema**: tarjetas translúcidas, cuadrícula de gadgets (*Core* + *Extras*), selector de idioma (**Español, English, Français, Deutsch, Português**), soporte multimonitor, selector de perfil Chrome/Edge, copia de seguridad `.json`, estilo de navegación y autoarranque con Windows.
 
 ## Arquitectura y decisiones técnicas
 
@@ -44,7 +44,7 @@ dynamic-island/
 ├─ cloud/oauth-worker/   worker.js · wrangler.toml · README.md
 └─ src/
    ├─ main/              main.js · preload.js · sync.js · smtc-bridge.cs · smtc-bridge.exe
-   └─ renderer/          index.html · styles.css · icons.js · core.js · boot.js
+   └─ renderer/          index.html · styles.css · icons.js · i18n.js · core.js · boot.js
       └─ modules/        music.js · shelf.js · todo.js · weather.js · ai.js · focus.js
                          clipboard.js · notes.js · schedule.js · launcher.js
                          stats.js · picker.js · settings.js

@@ -3,6 +3,7 @@
 (() => {
   const { icon } = window;
   const I = window.Island;
+  const { t } = window.I18n;
 
   let history = I.Store.get('colorHistory', ['#30d158', '#38bdf8', '#bf5af2', '#ff375f']);
   let currentHex = history[0] || '#30d158';
@@ -47,13 +48,13 @@
   }
 
   I.register({
-    id: 'picker', order: 11, label: 'Colors', icon: 'pipette', accent: '#bf5af2', height: 214, titleHTML: 'Color Picker',
+    id: 'picker', order: 11, label: t('pck.label'), icon: 'pipette', accent: '#bf5af2', height: 214, titleHTML: t('pck.title'),
     mount(root) {
       root.innerHTML = `
         <div class="pk-mod">
           <div class="pk-left">
             <div class="pk-swatch"></div>
-            <button class="btn accent" style="--a:#bf5af2;color:#fff" data-pick>${icon('pipette', 14)} Pick color</button>
+            <button class="btn accent" style="--a:#bf5af2;color:#fff" data-pick>${icon('pipette', 14)} ${t('pck.pick')}</button>
             <input type="color" class="pk-fb" hidden>
           </div>
           <div class="pk-right">

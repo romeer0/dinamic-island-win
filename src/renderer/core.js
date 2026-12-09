@@ -7,6 +7,7 @@
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
   const pad = (n) => String(n).padStart(2, '0');
+  const { t } = window.I18n;
 
   // ---------------------------------------------------------------- almacenamiento
   const Store = {
@@ -26,7 +27,7 @@
   });
 
   // ---------------------------------------------------------------- ajustes
-  const DEFAULTS = { expandOnHover: true, compactInWindow: true, clock24: true, navStyle: 'icons', dnd: false };
+  const DEFAULTS = { expandOnHover: true, compactInWindow: true, clock24: true, navStyle: 'icons', dnd: false, lang: window.I18n.lang };
   const settings = { ...DEFAULTS, ...Store.get('settings', {}) };
   function setSetting(k, v) { settings[k] = v; Store.set('settings', settings); emit('settings', k, v); }
 
@@ -50,8 +51,8 @@
   }
 
   // ---------------------------------------------------------------- fecha / hora
-  const DAYS = ['do.', 'lu.', 'ma.', 'mi.', 'ju.', 'vi.', 'sá.'];
-  const MONTHS = ['ene.', 'feb.', 'mar.', 'abr.', 'may.', 'jun.', 'jul.', 'ago.', 'sept.', 'oct.', 'nov.', 'dic.'];
+  const DAYS = window.I18n.daysShort;
+  const MONTHS = window.I18n.monthsShort;
   const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
   function fmtTime(d) {
@@ -179,7 +180,7 @@
   function setPinned(v) {
     S.pinned = v;
     pinBtn.classList.toggle('on', v);
-    pinBtn.title = v ? 'Soltar' : 'Mantener abierta';
+    pinBtn.title = v ? t('core.unpin') : t('core.pin');
     update();
   }
 
@@ -192,7 +193,7 @@
     $('#pillExtra').innerHTML =
       (tm ? `<span class="pill-tmr">${tm}</span>` : '') +
       (eq ? '<span class="eq"><i></i><i></i><i></i></span>' : '') +
-      (al ? '<span class="dot-alert" title="Tasks due"></span>' : '');
+      (al ? `<span class="dot-alert" title="${t('core.tasksDue')}"></span>` : '');
     if (islandEl) islandEl.classList.toggle('has-alert', al);
     root.style.setProperty('--pw', `${156 + (eq ? 26 : 0) + (al ? 16 : 0) + (tm ? 48 : 0)}px`);
   }
@@ -203,7 +204,7 @@
     const on = !!settings.dnd;
     dndBtn.classList.toggle('on', on);
     dndBtn.innerHTML = window.icon(on ? 'bellOff' : 'bell', 14);
-    dndBtn.title = on ? 'Do Not Disturb (On)' : 'Do Not Disturb';
+    dndBtn.title = on ? t('core.dndOn') : t('core.dndOff');
   }
 
   // ---------------------------------------------------------------- arranque
@@ -213,9 +214,13 @@
     headTitle = $('#headTitle'); pinBtn = $('#pinBtn'); dndBtn = $('#dndBtn');
 
     pinBtn.innerHTML = window.icon('pin', 15);
+    pinBtn.title = t('core.pin');
     renderDnd();
     $('#prevView').innerHTML = window.icon('left', 16);
+    $('#prevView').title = t('core.prev');
     $('#nextView').innerHTML = window.icon('right', 16);
+    $('#nextView').title = t('core.next');
+    window.api.setLang(window.I18n.lang);
 
     modules.forEach((m) => {
       const sec = document.createElement('section');
@@ -294,7 +299,14 @@
     };
     new ResizeObserver(report).observe(islandEl);
     report();
-    maybeStartOnboarding();
+    const reopen = sessionStorage.getItem('island:reopen');
+    if (reopen) sessionStorage.removeItem('island:reopen');
+    if (reopen === 'onboarding') {
+      openOnboarding();
+    } else {
+      if (reopen === 'settings') { show('settings'); setPinned(true); }
+      maybeStartOnboarding();
+    }
   }
 
   // ---------------------------------------------------------------- onboarding (3-step wizard)
@@ -328,7 +340,7 @@
     obStep = 1;
     islandEl.classList.add('onboarding');
     ob.hidden = false;
-    headTitle.innerHTML = 'Welcome <span class="g">to Island</span>';
+    headTitle.innerHTML = t('ob.welcomeTitle');
     root.style.setProperty('--h', '274px');
     update();
 
@@ -341,34 +353,43 @@
     const draw = () => {
       const stepDots = [1, 2, 3].map((n) => `<i class="${n === obStep ? 'on' : ''}"></i>`).join('');
       if (obStep === 1) {
+        const langOpts = window.I18n.LANGUAGES.map((l) =>
+          `<option value="${l.code}" ${l.code === settings.lang ? 'selected' : ''}>${l.name}</option>`).join('');
         ob.innerHTML = `
-          <div class="ob-head"><span class="ob-k">Step 1 of 3 · Weather</span><div class="ob-steps">${stepDots}</div></div>
-          <div class="ob-title">Where are you located?</div>
-          <div class="ob-sub">Used for live Weather conditions. Auto-detected on startup, or set your city below.</div>
+          <div class="ob-head"><span class="ob-k">${t('ob.step1')}</span><div class="ob-steps">${stepDots}</div></div>
+          <div class="ob-title">${t('ob.q1')}</div>
+          <div class="ob-sub">${t('ob.s1')}</div>
           <div class="tf-top">
-            <input class="tf-text" id="obCity" placeholder="City name (e.g. Madrid, London)…" value="${(cityLoc?.name || '').replace(/"/g, '&quot;')}">
-            <button class="chip-btn" id="obFind">Detect / Search</button>
+            <select class="sel sel-sm" id="obLang">${langOpts}</select>
+            <input class="tf-text" id="obCity" placeholder="${t('ob.cityPh')}" value="${(cityLoc?.name || '').replace(/"/g, '&quot;')}">
+            <button class="chip-btn" id="obFind">${t('ob.find')}</button>
           </div>
           <div class="ob-msg" id="obMsg">${cityMsg}</div>
           <div class="ob-foot">
-            <button class="chip-btn" id="obSkip">Skip</button>
-            <button class="btn accent" id="obNext">Next</button>
+            <button class="chip-btn" id="obSkip">${t('ob.skip')}</button>
+            <button class="btn accent" id="obNext">${t('ob.next')}</button>
           </div>`;
+        $('#obLang').onchange = (e) => {
+          setSetting('lang', e.target.value);
+          window.api.setLang(e.target.value);
+          sessionStorage.setItem('island:reopen', 'onboarding');
+          location.reload();
+        };
         const cIn = $('#obCity');
         $('#obFind').onclick = async () => {
           const q = cIn.value.trim();
-          $('#obMsg').textContent = q ? 'Searching city…' : 'Detecting location…';
+          $('#obMsg').textContent = q ? t('ob.searching') : t('ob.detecting');
           try {
             const loc = q ? await window.api.weatherGeocode(q) : await window.api.weatherAutoLoc();
             if (loc && loc.name) {
               cityLoc = loc;
               cIn.value = loc.name;
               emit('weather:loc', loc);
-              cityMsg = `Location set to ${loc.name}`;
+              cityMsg = t('ob.locSet', { name: loc.name });
             } else {
-              cityMsg = 'City not found.';
+              cityMsg = t('ob.notFound');
             }
-          } catch { cityMsg = 'Could not detect city right now.'; }
+          } catch { cityMsg = t('ob.locFail'); }
           $('#obMsg').textContent = cityMsg;
         };
         $('#obNext').onclick = async () => {
@@ -385,39 +406,39 @@
         };
       } else if (obStep === 2) {
         const curProf = syncSt.chromeProfile || '';
-        const profOpts = '<option value="">Default browser</option>' +
+        const profOpts = `<option value="">${t('ob.defBrowser')}</option>` +
           (Array.isArray(profiles) ? profiles : []).map((p) =>
             `<option value="${p.id.replace(/"/g, '&quot;')}" ${p.id === curProf ? 'selected' : ''}>${p.label.replace(/</g, '&lt;')}</option>`).join('');
         ob.innerHTML = `
-          <div class="ob-head"><span class="ob-k">Step 2 of 3 · Sync (Optional)</span><div class="ob-steps">${stepDots}</div></div>
-          <div class="ob-title">Connect Moodle &amp; Classroom</div>
-          <div class="ob-sub">Paste your Moodle calendar export URL(s) and choose the browser profile for opening tasks.</div>
-          <input class="tf-text" id="obMoodle" placeholder="Moodle .ics URL(s) — one or comma-separated (optional)" value="${(syncSt.moodleUrl || '').replace(/"/g, '&quot;')}">
+          <div class="ob-head"><span class="ob-k">${t('ob.step2')}</span><div class="ob-steps">${stepDots}</div></div>
+          <div class="ob-title">${t('ob.q2')}</div>
+          <div class="ob-sub">${t('ob.s2')}</div>
+          <input class="tf-text" id="obMoodle" placeholder="${t('ob.moodlePh')}" value="${(syncSt.moodleUrl || '').replace(/"/g, '&quot;')}">
           <div class="tf-top" style="margin-top:6px">
             <select class="sel ob-sel" id="obProf">${profOpts}</select>
-            <button class="chip-btn" id="obClass">${syncSt.googleConnected ? 'Classroom Connected' : 'Connect Classroom'}</button>
+            <button class="chip-btn" id="obClass">${syncSt.googleConnected ? t('ob.classConn') : t('ob.classBtn')}</button>
           </div>
           <div class="ob-msg" id="obMsg">${syncMsg}</div>
           <div class="ob-foot">
-            <button class="chip-btn" id="obBack">Back</button>
+            <button class="chip-btn" id="obBack">${t('ob.back')}</button>
             <div style="display:flex;gap:8px">
-              <button class="chip-btn" id="obSkip">Skip</button>
-              <button class="btn accent" id="obNext">Next</button>
+              <button class="chip-btn" id="obSkip">${t('ob.skip')}</button>
+              <button class="btn accent" id="obNext">${t('ob.next')}</button>
             </div>
           </div>`;
         $('#obBack').onclick = () => { obStep = 1; draw(); };
         $('#obClass').onclick = async () => {
           syncSt = await window.api.syncSave({ moodleUrl: $('#obMoodle').value, chromeProfile: $('#obProf').value }).catch(() => syncSt);
           if (!syncSt.googleClientId && !syncSt.hasProxy) {
-            syncMsg = 'Configure OAuth Client ID or Proxy in Settings → Classroom later.';
+            syncMsg = t('ob.needOauth');
             $('#obMsg').textContent = syncMsg;
             return;
           }
-          $('#obMsg').textContent = 'Complete sign-in in your browser…';
+          $('#obMsg').textContent = t('ob.signInBrowser');
           try {
             const out = await window.api.syncGoogleConnect();
             if (out && out.status) syncSt = out.status;
-            syncMsg = 'Google Classroom connected!';
+            syncMsg = t('ob.classDone');
           } catch (e) { syncMsg = String(e.message || e); }
           draw();
         };
@@ -432,16 +453,16 @@
         };
       } else {
         ob.innerHTML = `
-          <div class="ob-head"><span class="ob-k">Step 3 of 3 · Ready</span><div class="ob-steps">${stepDots}</div></div>
-          <div class="ob-title">You&apos;re all set!</div>
-          <div class="ob-sub">Hover the top notch to expand, click the pin or press Esc to lock/close, and use Settings to enable extra gadgets (AI, Focus, Notes, Clipboard…).</div>
+          <div class="ob-head"><span class="ob-k">${t('ob.step3')}</span><div class="ob-steps">${stepDots}</div></div>
+          <div class="ob-title">${t('ob.q3')}</div>
+          <div class="ob-sub">${t('ob.s3')}</div>
           <div class="ob-toggles">
-            <label class="ob-chk"><input type="checkbox" id="obHover" ${settings.expandOnHover ? 'checked' : ''}> Expand on hover</label>
-            <label class="ob-chk"><input type="checkbox" id="obClock" ${settings.clock24 ? 'checked' : ''}> 24-hour clock</label>
+            <label class="ob-chk"><input type="checkbox" id="obHover" ${settings.expandOnHover ? 'checked' : ''}> ${t('set.hover')}</label>
+            <label class="ob-chk"><input type="checkbox" id="obClock" ${settings.clock24 ? 'checked' : ''}> ${t('set.clock24')}</label>
           </div>
           <div class="ob-foot">
-            <button class="chip-btn" id="obBack">Back</button>
-            <button class="btn accent" id="obDone">Start using Island</button>
+            <button class="chip-btn" id="obBack">${t('ob.back')}</button>
+            <button class="btn accent" id="obDone">${t('ob.doneBtn')}</button>
           </div>`;
         $('#obBack').onclick = () => { obStep = 2; draw(); };
         $('#obHover').onchange = (e) => setSetting('expandOnHover', e.target.checked);

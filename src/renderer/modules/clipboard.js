@@ -3,6 +3,7 @@
 (() => {
   const { icon } = window;
   const I = window.Island;
+  const { t } = window.I18n;
   const MAX = 15;
   const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -23,25 +24,25 @@
     el.empty.hidden = items.length > 0;
     el.list.hidden = items.length === 0;
     el.clear.disabled = items.length === 0;
-    el.list.innerHTML = items.map((t, idx) =>
-      `<li class="citem" data-i="${idx}" title="${esc(t.slice(0, 300))}">` +
-        `<span class="ctxt">${esc(t.replace(/\s+/g, ' '))}</span>` +
-        `<button class="cdel" data-rm="${idx}" title="Remove">${icon('x', 12)}</button>` +
+    el.list.innerHTML = items.map((item, idx) =>
+      `<li class="citem" data-i="${idx}" title="${esc(item.slice(0, 300))}">` +
+        `<span class="ctxt">${esc(item.replace(/\s+/g, ' '))}</span>` +
+        `<button class="cdel" data-rm="${idx}" title="${t('clp.rm')}">${icon('x', 12)}</button>` +
       `</li>`).join('');
   }
 
   I.register({
-    id: 'clipboard', order: 6, label: 'Clipboard', icon: 'copy', accent: '#64d2ff', height: 224, titleHTML: 'Clipboard',
+    id: 'clipboard', order: 6, label: t('clp.label'), icon: 'copy', accent: '#64d2ff', height: 224, titleHTML: t('clp.title'),
     mount(root) {
       root.innerHTML = `
         <div class="clip-mod">
           <div class="mod-bar">
-            <span class="mod-sub">Click any item to copy back</span>
-            <button class="chip-btn" data-clear>Clear</button>
+            <span class="mod-sub">${t('clp.sub')}</span>
+            <button class="chip-btn" data-clear>${t('clp.clear')}</button>
           </div>
           <div class="mod-panel">
             <ul class="clist"></ul>
-            <div class="empty">${icon('copy', 30)}<div>Copy text anywhere to save it here.</div></div>
+            <div class="empty">${icon('copy', 30)}<div>${t('clp.empty')}</div></div>
           </div>
         </div>`;
 

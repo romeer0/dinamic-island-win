@@ -3,6 +3,7 @@
 (() => {
   const { icon } = window;
   const I = window.Island;
+  const { t } = window.I18n;
   const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   let cfg = { provider: 'gemini', model: 'gemini-2.5-flash', hasApiKey: false, ollamaUrl: 'http://127.0.0.1:11434', ollamaModel: '' };
@@ -19,8 +20,8 @@
       m.role === 'user'
         ? `<div class="ai-msg user">${esc(m.content)}</div>`
         : `<div class="ai-msg bot"><span>${esc(m.content)}</span>` +
-            `<button class="ai-copy" data-cp="${i}" title="Copy">${icon('copy', 11)}</button></div>`
-    ).join('') + (thinking ? `<div class="ai-msg bot thinking">Thinking…</div>` : '');
+            `<button class="ai-copy" data-cp="${i}" title="${t('ai.copy')}">${icon('copy', 11)}</button></div>`
+    ).join('') + (thinking ? `<div class="ai-msg bot thinking">${t('ai.thinking')}</div>` : '');
     el.feed.scrollTop = el.feed.scrollHeight;
   }
 
@@ -71,13 +72,13 @@
     const models = await window.api.aiOllamaModels().catch(() => []);
     if (models.length && !el.oModelIn.value) el.oModelIn.value = models[0];
     el.status.textContent = models.length
-      ? `Ollama detected: ${models.slice(0, 3).join(', ')}`
-      : 'Ollama not detected on 127.0.0.1:11434 (start it or use Gemini).';
+      ? t('ai.ollOk', { list: models.slice(0, 3).join(', ') })
+      : t('ai.ollNo');
   }
 
   I.register({
-    id: 'ai', order: 4.5, label: 'AI', icon: 'sparkle', accent: '#a78bfa', height: 248,
-    titleHTML: 'AI <span style="color:#a78bfa">Chat</span>',
+    id: 'ai', order: 4.5, label: t('ai.label'), icon: 'sparkle', accent: '#a78bfa', height: 248,
+    titleHTML: t('ai.title'),
     mount(root) {
       root.innerHTML = `
         <div class="ai-mod">
@@ -85,44 +86,44 @@
             <div class="mod-bar">
               <span class="status-pill ai-badge">Gemini</span>
               <div style="display:flex;gap:6px">
-                <button class="chip-btn" data-clear>Clear</button>
-                <button class="chip-btn" data-setup>Setup</button>
+                <button class="chip-btn" data-clear>${t('ai.clear')}</button>
+                <button class="chip-btn" data-setup>${t('ai.setup')}</button>
               </div>
             </div>
             <div class="mod-panel ai-box">
               <div class="ai-feed"></div>
-              <div class="empty">${icon('sparkle', 28)}<div>Ask anything short (code, doubts, definitions…).</div></div>
+              <div class="empty">${icon('sparkle', 28)}<div>${t('ai.empty')}</div></div>
             </div>
             <div class="ai-bar">
-              <input class="tf-text ai-in" placeholder="Ask a quick question…" maxlength="500">
-              <button class="btn accent" style="--a:#a78bfa" data-send title="Send">${icon('send', 14)}</button>
+              <input class="tf-text ai-in" placeholder="${t('ai.askPh')}" maxlength="500">
+              <button class="btn accent" style="--a:#a78bfa" data-send title="${t('ai.send')}">${icon('send', 14)}</button>
             </div>
           </div>
 
           <div class="ai-setup">
             <div class="tf-top" style="justify-content:space-between">
               <div class="seg" data-pseg>
-                <button data-p="gemini">Gemini (Free key)</button>
-                <button data-p="ollama">Ollama (Local)</button>
+                <button data-p="gemini">${t('ai.gemBtn')}</button>
+                <button data-p="ollama">${t('ai.ollBtn')}</button>
               </div>
-              <button class="round sm" data-back title="Back">${icon('x', 14)}</button>
+              <button class="round sm" data-back title="${t('ai.back')}">${icon('x', 14)}</button>
             </div>
 
             <div class="ai-g">
               <div class="tf-top">
-                <input class="tf-text ai-key" type="password" placeholder="Gemini API key (AIza...)">
-                <button class="chip-btn" data-getkey>Get free key</button>
+                <input class="tf-text ai-key" type="password" placeholder="${t('ai.keyPh')}">
+                <button class="chip-btn" data-getkey>${t('ai.getKey')}</button>
               </div>
-              <input class="tf-text ai-gm" placeholder="Model (gemini-2.5-flash)">
+              <input class="tf-text ai-gm" placeholder="${t('ai.gmPh')}">
             </div>
 
             <div class="ai-o" hidden>
-              <input class="tf-text ai-om" placeholder="Model (e.g. llama3.2, qwen2.5)">
+              <input class="tf-text ai-om" placeholder="${t('ai.omPh')}">
               <input class="tf-text ai-ou" placeholder="http://127.0.0.1:11434">
             </div>
 
             <div class="tf-top">
-              <button class="btn accent" style="--a:#a78bfa" data-save>Save</button>
+              <button class="btn accent" style="--a:#a78bfa" data-save>${t('ai.save')}</button>
               <span class="sync-msg ai-st" style="flex:1"></span>
             </div>
           </div>

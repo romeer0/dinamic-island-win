@@ -5,6 +5,7 @@
 (() => {
   const { icon } = window;
   const I = window.Island;
+  const { t } = window.I18n;
   const MAX = 40;
   let items = I.Store.get('shelf', []); // [{ path, name }]
   let el = {};
@@ -26,9 +27,9 @@
       d.className = 'sitem'; d.draggable = true; d.title = it.path;
       d.innerHTML = `<img alt=""><div class="nm"></div>
         <div class="acts">
-          <button data-a="copy" title="Copy file">${icon('copy', 12)}</button>
-          <button data-a="show" title="Show in folder">${icon('folder', 12)}</button>
-          <button data-a="rm" title="Remove">${icon('x', 12)}</button>
+          <button data-a="copy" title="${t('shf.copy')}">${icon('copy', 12)}</button>
+          <button data-a="show" title="${t('shf.show')}">${icon('folder', 12)}</button>
+          <button data-a="rm" title="${t('shf.rm')}">${icon('x', 12)}</button>
         </div>`;
       d.querySelector('.nm').textContent = it.name;
       const img = d.querySelector('img');
@@ -56,14 +57,14 @@
   }
 
   I.register({
-    id: 'shelf', order: 2, label: 'Shelf', icon: 'inbox', accent: '#bf5af2', height: 190, titleHTML: 'Shelf',
+    id: 'shelf', order: 2, label: t('shf.label'), icon: 'inbox', accent: '#bf5af2', height: 190, titleHTML: t('shf.title'),
     mount(root) {
       root.innerHTML = `
         <div class="shelf-zone">
-          <button class="chip-btn shelf-clear">Clear</button>
+          <button class="chip-btn shelf-clear">${t('shf.clear')}</button>
           <div class="empty">${icon('tray', 38)}
-            <div class="t1">Drop files here</div>
-            <div class="t2">Drag out anytime · click to open or copy</div>
+            <div class="t1">${t('shf.empty1')}</div>
+            <div class="t2">${t('shf.empty2')}</div>
           </div>
           <div class="items"></div>
         </div>`;

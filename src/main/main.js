@@ -11,7 +11,7 @@ const { SyncManager, openUrlWithProfile, listBrowserProfiles } = require('./sync
 
 // ---------------------------------------------------------------- constantes
 const WIN_W = 700;           // ventana transparente (más ancha que la isla expandida)
-const WIN_H = 340;
+const WIN_H = 360;
 const FLARE_PAD = 18;        // margen para las curvas exteriores superiores
 const ICON = path.join(__dirname, '..', '..', 'assets', 'icon.png');
 const TRAY_ICON = path.join(__dirname, '..', '..', 'assets', 'tray.png');
@@ -28,7 +28,16 @@ let syncMgr = null;
 let hover = false;
 let ignoring = true;
 let rect = { left: 270, right: 430, bottom: 34 }; // rect de la isla (coords de ventana)
+let trayLang = 'es';
 const iconCache = new Map();
+
+const TRAY_I18N = {
+  es: { show: 'Mostrar isla', hide: 'Ocultar isla', monitor: 'Monitor', screen: 'Pantalla', primary: 'Principal', startup: 'Iniciar con Windows', quit: 'Salir' },
+  en: { show: 'Show Island', hide: 'Hide Island', monitor: 'Monitor', screen: 'Display', primary: 'Primary', startup: 'Launch at startup', quit: 'Quit' },
+  fr: { show: 'Afficher l’îlot', hide: 'Masquer l’îlot', monitor: 'Moniteur', screen: 'Écran', primary: 'Principal', startup: 'Lancer au démarrage', quit: 'Quitter' },
+  de: { show: 'Insel anzeigen', hide: 'Insel ausblenden', monitor: 'Monitor', screen: 'Bildschirm', primary: 'Primär', startup: 'Mit Windows starten', quit: 'Beenden' },
+  pt: { show: 'Mostrar ilha', hide: 'Ocultar ilha', monitor: 'Monitor', screen: 'Tela', primary: 'Principal', startup: 'Iniciar com Windows', quit: 'Sair' },
+};
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -135,12 +144,13 @@ function createTray() {
   tray = new Tray(img);
   tray.setToolTip('Dynamic Island');
   const menu = () => {
+    const tr = TRAY_I18N[trayLang] || TRAY_I18N.en;
     const displays = screen.getAllDisplays();
     const curId = syncMgr ? syncMgr.getDisplayId() : '';
     const displayMenu = displays.length > 1 ? [{
-      label: 'Monitor',
+      label: tr.monitor,
       submenu: displays.map((d, idx) => ({
-        label: `Pantalla ${idx + 1} (${d.size.width}×${d.size.height})${d.id === screen.getPrimaryDisplay().id ? ' · Principal' : ''}`,
+        label: `${tr.screen} ${idx + 1} (${d.size.width}×${d.size.height})${d.id === screen.getPrimaryDisplay().id ? ' · ' + tr.primary : ''}`,
         type: 'radio',
         checked: curId ? String(d.id) === curId : d.id === screen.getPrimaryDisplay().id,
         click: () => { if (syncMgr) syncMgr.saveDisplayId(d.id); placeWindow(); },
@@ -148,18 +158,18 @@ function createTray() {
     }] : [];
     return Menu.buildFromTemplate([
       {
-        label: win && win.isVisible() ? 'Ocultar isla' : 'Mostrar isla',
+        label: win && win.isVisible() ? tr.hide : tr.show,
         click: () => { if (win) (win.isVisible() ? win.hide() : win.showInactive()); },
       },
       ...displayMenu,
       ...(app.isPackaged ? [{
-        label: 'Iniciar con Windows',
+        label: tr.startup,
         type: 'checkbox',
         checked: app.getLoginItemSettings().openAtLogin,
         click: (i) => app.setLoginItemSettings({ openAtLogin: i.checked }),
       }] : []),
       { type: 'separator' },
-      { label: 'Salir', click: () => { quitting = true; app.quit(); } },
+      { label: tr.quit, click: () => { quitting = true; app.quit(); } },
     ]);
   };
   tray.on('click', () => { if (win) (win.isVisible() ? win.hide() : win.showInactive()); });
@@ -277,7 +287,32 @@ ipcMain.on('notify', (_e, n) => {
 // Solo tiene sentido en la app instalada (npm run dist); con `npm start` devuelve null
 ipcMain.handle('login:get', () => (app.isPackaged ? app.getLoginItemSettings().openAtLogin : null));
 ipcMain.on('login:set', (_e, v) => { if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: !!v }); });
+ipcMain.on('lang:set', (_e, code) => {
+  const c = String(code || '').toLowerCase();
+  if (TRAY_I18N[c]) trayLang = c;
+});
 ipcMain.on('app:quit', () => { quitting = true; app.quit(); });
+
+// ---------------------------------------------------------------- horario privado (%APPDATA%)
+function scheduleFile() {
+  return path.join(app.getPath('userData'), 'schedule.json');
+}
+ipcMain.handle('schedule:get', () => {
+  try {
+    const f = scheduleFile();
+    if (!fs.existsSync(f)) return null;
+    const data = JSON.parse(fs.readFileSync(f, 'utf8'));
+    return Array.isArray(data) ? data : null;
+  } catch { return null; }
+});
+ipcMain.handle('schedule:save', (_e, list) => {
+  try {
+    const f = scheduleFile();
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, JSON.stringify(Array.isArray(list) ? list : [], null, 2), 'utf8');
+    return true;
+  } catch { return false; }
+});
 
 // ---------------------------------------------------------------- sincronización (Moodle / Classroom)
 async function runSync() {
@@ -342,7 +377,8 @@ ipcMain.handle('weather:geocode', async (_e, query) => {
   if (!r) return null;
   return {
     name: r.name,
-    country: r.country_code || r.country || '',
+    country: String(r.country_code || '').toUpperCase(),
+    admin1: String(r.admin1 || ''),
     lat: r.latitude,
     lon: r.longitude,
   };
@@ -356,11 +392,137 @@ ipcMain.handle('weather:autoloc', async () => {
       const lat = Number(d.latitude);
       const lon = Number(d.longitude);
       if (d.city && Number.isFinite(lat) && Number.isFinite(lon)) {
-        return { name: String(d.city), lat, lon };
+        return {
+          name: String(d.city),
+          country: String(d.country_code || '').toUpperCase(),
+          admin1: String(d.region || ''),
+          lat,
+          lon,
+        };
       }
     }
   } catch { /* fallback */ }
-  return { name: 'Madrid', lat: 40.4168, lon: -3.7038 };
+  return { name: 'Madrid', country: 'ES', admin1: 'Madrid', lat: 40.4168, lon: -3.7038 };
+});
+
+// ---------------------------------------------------------------- festivos regionales (Nager.Date)
+function normStr(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+}
+
+const SUBDIVISIONS = {
+  ES: [
+    ['andalucia', 'ES-AN'], ['andalusia', 'ES-AN'], ['aragon', 'ES-AR'], ['asturias', 'ES-AS'],
+    ['baleares', 'ES-IB'], ['balearic', 'ES-IB'], ['canarias', 'ES-CN'], ['canary', 'ES-CN'],
+    ['cantabria', 'ES-CB'], ['castilla-la mancha', 'ES-CM'], ['castilla y leon', 'ES-CL'],
+    ['castile and leon', 'ES-CL'], ['cataluna', 'ES-CT'], ['catalonia', 'ES-CT'], ['catalunya', 'ES-CT'],
+    ['extremadura', 'ES-EX'], ['galicia', 'ES-GA'], ['rioja', 'ES-RI'], ['madrid', 'ES-MD'],
+    ['murcia', 'ES-MC'], ['navarra', 'ES-NC'], ['navarre', 'ES-NC'],
+    ['pais vasco', 'ES-PV'], ['basque', 'ES-PV'], ['euskadi', 'ES-PV'],
+    ['valencia', 'ES-VC'], ['ceuta', 'ES-CE'], ['melilla', 'ES-ML'],
+  ],
+  DE: [
+    ['baden-wurttemberg', 'DE-BW'], ['bayern', 'DE-BY'], ['bavaria', 'DE-BY'], ['berlin', 'DE-BE'],
+    ['brandenburg', 'DE-BB'], ['bremen', 'DE-HB'], ['hamburg', 'DE-HH'], ['hessen', 'DE-HE'],
+    ['hesse', 'DE-HE'], ['mecklenburg', 'DE-MV'], ['niedersachsen', 'DE-NI'], ['lower saxony', 'DE-NI'],
+    ['nordrhein', 'DE-NW'], ['north rhine', 'DE-NW'], ['rheinland', 'DE-RP'], ['rhineland', 'DE-RP'],
+    ['saarland', 'DE-SL'], ['sachsen-anhalt', 'DE-ST'], ['saxony-anhalt', 'DE-ST'],
+    ['sachsen', 'DE-SN'], ['saxony', 'DE-SN'], ['schleswig', 'DE-SH'],
+    ['thuringen', 'DE-TH'], ['thuringia', 'DE-TH'],
+  ],
+};
+
+function resolveSubdivision(countryCode, admin1) {
+  const cc = String(countryCode || '').toUpperCase();
+  const a = normStr(admin1);
+  if (!cc || !a) return '';
+  if (new RegExp(`^${cc}-[a-z0-9]+$`, 'i').test(a)) return a.toUpperCase();
+  const list = SUBDIVISIONS[cc] || [];
+  for (const [needle, code] of list) {
+    if (a.includes(needle)) return code;
+  }
+  return '';
+}
+
+async function resolveHolidayLocation(loc) {
+  let country = String(loc?.country || '').toUpperCase();
+  let admin1 = String(loc?.admin1 || '');
+  if (!country && loc?.name) {
+    try {
+      const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(loc.name)}&count=1&language=es&format=json`);
+      if (r.ok) {
+        const d = await r.json();
+        const hit = Array.isArray(d.results) ? d.results[0] : null;
+        if (hit && hit.country_code) {
+          country = String(hit.country_code).toUpperCase();
+          admin1 = String(hit.admin1 || '');
+        }
+      }
+    } catch { /* fallback */ }
+  }
+  if (!country) {
+    try {
+      const r = await fetch('https://get.geojs.io/v1/ip/geo.json');
+      if (r.ok) {
+        const d = await r.json();
+        if (d.country_code) {
+          country = String(d.country_code).toUpperCase();
+          admin1 = String(d.region || '');
+        }
+      }
+    } catch { /* */ }
+  }
+  return { country, admin1 };
+}
+
+ipcMain.handle('holidays:get', async (_e, loc, reqYear) => {
+  const year = Number(reqYear) || new Date().getFullYear();
+  const { country, admin1 } = await resolveHolidayLocation(loc);
+  if (!country) return { countryCode: '', regionCode: '', year, holidays: [] };
+  const regionCode = resolveSubdivision(country, admin1);
+
+  const cachePath = path.join(app.getPath('userData'), 'holidays-cache.json');
+  const cacheKey = `${year}-${country}`;
+  let cache = {};
+  try {
+    if (fs.existsSync(cachePath)) cache = JSON.parse(fs.readFileSync(cachePath, 'utf8')) || {};
+  } catch { cache = {}; }
+
+  let raw = null;
+  const hit = cache[cacheKey];
+  if (hit && Array.isArray(hit.items) && (Date.now() - (hit.at || 0)) < 14 * 86400000) {
+    raw = hit.items;
+  } else {
+    try {
+      const res = await fetch(`https://date.nager.at/api/v3/PublicHolidays/${year}/${encodeURIComponent(country)}`);
+      if (res.ok) {
+        raw = await res.json();
+        cache[cacheKey] = { at: Date.now(), items: raw };
+        try {
+          fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+          fs.writeFileSync(cachePath, JSON.stringify(cache), 'utf8');
+        } catch { /* ignore */ }
+      }
+    } catch { /* offline fallback below */ }
+    if (!raw && hit && Array.isArray(hit.items)) raw = hit.items;
+  }
+
+  const byDate = new Map();
+  for (const h of (Array.isArray(raw) ? raw : [])) {
+    if (!h || !h.date) continue;
+    const isNational = h.global === true || !Array.isArray(h.counties) || h.counties.length === 0;
+    const isRegional = !isNational && regionCode && Array.isArray(h.counties) && h.counties.includes(regionCode);
+    if (!isNational && !isRegional) continue;
+    if (!byDate.has(h.date) || isNational) {
+      byDate.set(h.date, {
+        date: h.date,
+        name: h.name || h.localName || '',
+        localName: h.localName || h.name || '',
+        regional: !isNational,
+      });
+    }
+  }
+  return { countryCode: country, regionCode, year, holidays: Array.from(byDate.values()) };
 });
 
 // ---------------------------------------------------------------- copia de seguridad

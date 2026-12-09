@@ -2,6 +2,7 @@
 // Stats: monitor ligero de CPU, RAM y tiempo encendido (solo sondea al estar visible).
 (() => {
   const I = window.Island;
+  const { t } = window.I18n;
   let el = {};
 
   function fmtUptime(sec) {
@@ -23,7 +24,7 @@
   }
 
   I.register({
-    id: 'stats', order: 10, label: 'Stats', icon: 'activity', accent: '#ff375f', height: 214, titleHTML: 'System',
+    id: 'stats', order: 10, label: t('stt.label'), icon: 'activity', accent: '#ff375f', height: 214, titleHTML: t('stt.title'),
     mount(root) {
       root.innerHTML = `
         <div class="stats-grid">
@@ -33,7 +34,7 @@
               <span class="st-v cpu-v">0%</span>
             </div>
             <div class="st-lbl">CPU</div>
-            <div class="st-sub">Processor</div>
+            <div class="st-sub">${t('stt.proc')}</div>
           </div>
           <div class="stat-card" style="--sc:#38bdf8">
             <div class="st-ring-w">
@@ -45,8 +46,8 @@
           </div>
           <div class="stat-card" style="--sc:#30d158">
             <div class="st-up-v up-v">0m</div>
-            <div class="st-lbl">Uptime</div>
-            <div class="st-sub">Session active</div>
+            <div class="st-lbl">${t('stt.uptime')}</div>
+            <div class="st-sub">${t('stt.sess')}</div>
           </div>
         </div>`;
 

@@ -3,6 +3,7 @@
 (() => {
   const { icon } = window;
   const I = window.Island;
+  const { t } = window.I18n;
   const pad = I.pad;
   const fmt = (s) => { s = Math.max(0, Math.floor(s)); return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`; };
 
@@ -20,7 +21,7 @@
   }
 
   function renderStatic() {
-    el.title.textContent = st.active && st.title ? st.title : 'Not Playing';
+    el.title.textContent = st.active && st.title ? st.title : t('mus.notPlaying');
     el.artist.textContent = st.active ? st.artist : '';
     el.play.innerHTML = icon(st.active && st.playing ? 'pause' : 'play', 26);
     el.img.hidden = !art;
@@ -51,24 +52,24 @@
   }
 
   I.register({
-    id: 'music', order: 1, label: 'Music', icon: 'note', accent: '#ff375f', height: 214, titleHTML: '',
+    id: 'music', order: 1, label: t('mus.label'), icon: 'note', accent: '#ff375f', height: 214, titleHTML: '',
     mount(root) {
       root.innerHTML = `
         <div class="music">
           <div class="m-top">
             <div class="m-art"><img alt="" hidden><span class="note">${icon('note', 30)}</span></div>
-            <div class="m-meta"><div class="m-title">Not Playing</div><div class="m-artist"></div></div>
+            <div class="m-meta"><div class="m-title">${t('mus.notPlaying')}</div><div class="m-artist"></div></div>
           </div>
           <div class="m-prog"><span class="tl">00:00</span>
             <div class="bar"><span class="fill"></span></div><span class="tr">-00:00</span></div>
           <div class="m-ctrl">
-            <button class="side" data-a="lyrics" title="Search lyrics">${icon('lyrics', 18)}</button>
+            <button class="side" data-a="lyrics" title="${t('mus.lyrics')}">${icon('lyrics', 18)}</button>
             <div class="mid">
-              <button data-a="prev" title="Previous">${icon('prev', 24)}</button>
-              <button class="play" data-a="toggle" title="Play / Pause"></button>
-              <button data-a="next" title="Next">${icon('next', 24)}</button>
+              <button data-a="prev" title="${t('mus.prev')}">${icon('prev', 24)}</button>
+              <button class="play" data-a="toggle" title="${t('mus.play')}"></button>
+              <button data-a="next" title="${t('mus.next')}">${icon('next', 24)}</button>
             </div>
-            <button class="side" data-a="mute" title="Mute">${icon('mute', 18)}</button>
+            <button class="side" data-a="mute" title="${t('mus.mute')}">${icon('mute', 18)}</button>
           </div>
         </div>`;
       const q = (s) => root.querySelector(s);

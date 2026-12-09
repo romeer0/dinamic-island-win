@@ -3,13 +3,14 @@
 (() => {
   const { icon } = window;
   const I = window.Island;
+  const { t } = window.I18n;
   const pad = I.pad;
 
   let totalSec = 25 * 60;
   let remSec = 25 * 60;
   let running = false;
   let endAt = 0;
-  let modeLabel = 'Focus';
+  let modeLabel = t('foc.focus');
   let el = {};
 
   const fmt = (s) => `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
@@ -33,8 +34,8 @@
   function render() {
     const s = Math.max(0, Math.ceil(remSec));
     el.time.textContent = fmt(s);
-    el.mode.textContent = running ? `${modeLabel} · Running` : modeLabel;
-    el.toggle.innerHTML = icon(running ? 'pause' : 'play', 16) + `<span>${running ? 'Pause' : 'Start'}</span>`;
+    el.mode.textContent = running ? `${modeLabel} · ${t('foc.running')}` : modeLabel;
+    el.toggle.innerHTML = icon(running ? 'pause' : 'play', 16) + `<span>${running ? t('foc.pause') : t('foc.start')}</span>`;
     const ratio = totalSec > 0 ? Math.max(0, Math.min(1, s / totalSec)) : 0;
     el.ring.style.setProperty('--p', String(ratio));
     I.setPill('timer', running ? fmt(s) : '');
@@ -56,7 +57,7 @@
       remSec = 0;
       render();
       beep();
-      I.notify(`${modeLabel} finished`, 'Time is up!', 'focus');
+      I.notify(t('foc.finTitle', { m: modeLabel }), t('foc.finBody'), 'focus');
       I.flash('focus', 7000);
       return;
     }
@@ -64,7 +65,7 @@
   }
 
   I.register({
-    id: 'focus', order: 5, label: 'Focus', icon: 'timer', accent: '#ff9f0a', height: 218, titleHTML: 'Focus',
+    id: 'focus', order: 5, label: t('foc.label'), icon: 'timer', accent: '#ff9f0a', height: 218, titleHTML: t('foc.title'),
     mount(root) {
       root.innerHTML = `
         <div class="focus">
@@ -75,19 +76,19 @@
             </svg>
             <div class="f-center">
               <div class="f-time">25:00</div>
-              <div class="f-mode">Focus</div>
+              <div class="f-mode">${t('foc.focus')}</div>
             </div>
           </div>
           <div class="f-right">
             <div class="f-presets">
-              <button class="chip-btn" data-m="5" data-l="Quick">5m</button>
-              <button class="chip-btn" data-m="15" data-l="Focus">15m</button>
+              <button class="chip-btn" data-m="5" data-l="${t('foc.quick')}">5m</button>
+              <button class="chip-btn" data-m="15" data-l="${t('foc.focus')}">15m</button>
               <button class="chip-btn" data-m="25" data-l="Pomodoro">25m</button>
-              <button class="chip-btn" data-m="5" data-l="Break">Break</button>
+              <button class="chip-btn" data-m="5" data-l="${t('foc.break')}">${t('foc.break')}</button>
             </div>
             <div class="f-ctrls">
               <button class="btn accent" style="--a:#ff9f0a" data-a="toggle"></button>
-              <button class="round" data-a="reset" title="Reset">${icon('reset', 15)}</button>
+              <button class="round" data-a="reset" title="${t('foc.reset')}">${icon('reset', 15)}</button>
               <button class="chip-btn" data-d="-60">-1m</button>
               <button class="chip-btn" data-d="60">+1m</button>
             </div>

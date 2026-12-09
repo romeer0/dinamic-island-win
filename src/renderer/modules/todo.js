@@ -8,10 +8,11 @@
 (() => {
   const { icon } = window;
   const I = window.Island;
+  const { t } = window.I18n;
   const pad = I.pad;
   const REPEAT_MIN = 30;
   const DEFAULT_TIME = '09:00';
-  const MONTHS = ['ene.', 'feb.', 'mar.', 'abr.', 'may.', 'jun.', 'jul.', 'ago.', 'sept.', 'oct.', 'nov.', 'dic.'];
+  const MONTHS = window.I18n.monthsShort;
 
   let tasks = I.Store.get('tasks', []); // { id, text, done, doneDay, due (ms|null), nextRemind (ms|0), extId?, source?, course? }
   let dismissed = new Set(I.Store.get('dismissedExt', []));
@@ -34,7 +35,7 @@
     const d = new Date(t.due);
     const t0 = new Date(); t0.setHours(0, 0, 0, 0);
     const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - t0.getTime()) / 86400000);
-    const day = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+    const day = days === 0 ? window.I18n.t('td.today') : days === 1 ? window.I18n.t('td.tomorrow') : `${d.getDate()} ${MONTHS[d.getMonth()]}`;
     return `${day} ${hhmm(t.due)}`;
   }
 
@@ -55,63 +56,63 @@
     if (due.length) {
       due.forEach((t) => { t.nextRemind = now + REPEAT_MIN * 60000; });
       save();
-      const body = due.slice(0, 4).map((t) => `• ${t.text}${t.due ? ' (' + dueLabel(t) + ')' : ''}`).join('\n');
+      const body = due.slice(0, 4).map((tk) => `• ${tk.text}${tk.due ? ' (' + dueLabel(tk) + ')' : ''}`).join('\n');
       const title = (opts.startup || opts.wake)
-        ? (due.length === 1 ? 'Missed task' : `${due.length} missed tasks`)
-        : (due.length === 1 ? 'Task due' : `${due.length} tasks due`);
+        ? (due.length === 1 ? t('td.missed1') : t('td.missedN', { n: due.length }))
+        : (due.length === 1 ? t('td.due1') : t('td.dueN', { n: due.length }));
       I.notify(title, body, 'todo');
       I.flash('todo', 9000);
     }
   }
 
   // ---------------------------------------------------------------- render
-  function renderDetail(t) {
-    const badgeLetter = t.source === 'portada' ? 'P' : t.source === 'classroom' ? 'C' : 'M';
-    el.dHead.innerHTML = (t.source ? `<span class="src ${esc(t.source)}">${badgeLetter}</span>` : '') +
-      `<span class="td-course">${esc(t.course || 'Task')}</span>` +
-      (t.due ? `<span class="due${isLate(t) ? ' late' : ''}">${dueLabel(t)}</span>` : '') +
-      `<button class="round sm" data-a="close-detail" title="Back">${icon('x', 14)}</button>`;
-    el.dTitle.textContent = t.fullTitle || t.text;
-    el.dDesc.textContent = t.description || 'No additional details.';
-    el.dDesc.classList.toggle('muted', !t.description);
-    el.dOpen.hidden = !t.url;
-    if (t.url) el.dOpen.textContent = t.source === 'classroom' ? 'Open in Classroom' : 'Open in Moodle';
-    el.dChk.textContent = t.done ? 'Mark pending' : 'Mark done';
+  function renderDetail(tk) {
+    const badgeLetter = tk.source === 'portada' ? 'P' : tk.source === 'classroom' ? 'C' : 'M';
+    el.dHead.innerHTML = (tk.source ? `<span class="src ${esc(tk.source)}">${badgeLetter}</span>` : '') +
+      `<span class="td-course">${esc(tk.course || t('td.label'))}</span>` +
+      (tk.due ? `<span class="due${isLate(tk) ? ' late' : ''}">${dueLabel(tk)}</span>` : '') +
+      `<button class="round sm" data-a="close-detail" title="${t('ai.back')}">${icon('x', 14)}</button>`;
+    el.dTitle.textContent = tk.fullTitle || tk.text;
+    el.dDesc.textContent = tk.description || t('td.noDetails');
+    el.dDesc.classList.toggle('muted', !tk.description);
+    el.dOpen.hidden = !tk.url;
+    if (tk.url) el.dOpen.textContent = tk.source === 'classroom' ? t('td.openClass') : t('td.openMoodle');
+    el.dChk.textContent = tk.done ? t('td.markPending') : t('td.markDone');
   }
 
   function render() {
-    const pending = tasks.filter((t) => !t.done).length;
+    const pending = tasks.filter((x) => !x.done).length;
     el.count.textContent = String(pending);
-    el.sub.textContent = pending === 0 ? 'All Done!' : pending === 1 ? 'Task To Do' : 'Tasks To Do';
+    el.sub.textContent = pending === 0 ? t('td.allDone') : pending === 1 ? t('td.oneToDo') : t('td.manyToDo');
     el.edit.disabled = tasks.length === 0;
     el.edit.classList.toggle('dim', !editing);
-    el.edit.lastChild.textContent = editing ? 'Done' : 'Edit Task';
+    el.edit.lastChild.textContent = editing ? t('td.done') : t('td.editTask');
     el.cal.classList.toggle('dot', showDone);
     el.todo.classList.toggle('adding', adding);
     el.todo.classList.toggle('editing', editing);
 
-    const viewTask = viewingId && !adding && !editing ? tasks.find((t) => String(t.id) === String(viewingId)) : null;
+    const viewTask = viewingId && !adding && !editing ? tasks.find((x) => String(x.id) === String(viewingId)) : null;
     if (!viewTask && viewingId) viewingId = null;
     el.todo.classList.toggle('viewing', !!viewTask);
     if (viewTask) renderDetail(viewTask);
 
-    const visible = tasks.filter((t) => showDone || !t.done).sort((a, b) =>
+    const visible = tasks.filter((x) => showDone || !x.done).sort((a, b) =>
       (a.done - b.done) || ((a.due || Infinity) - (b.due || Infinity)));
     el.list.innerHTML = '';
     el.empty.hidden = visible.length > 0;
     el.list.hidden = visible.length === 0;
-    for (const t of visible) {
+    for (const tk of visible) {
       const li = document.createElement('li');
-      li.className = 'task' + (t.done ? ' done' : '') + (isLate(t) ? ' late' : '');
-      li.dataset.id = t.id;
-      const badgeLetter = t.source === 'portada' ? 'P' : t.source === 'classroom' ? 'C' : 'M';
-      const badge = t.source
-        ? `<span class="src ${esc(t.source)}" title="${esc(t.course || t.source)}">${badgeLetter}</span>`
+      li.className = 'task' + (tk.done ? ' done' : '') + (isLate(tk) ? ' late' : '');
+      li.dataset.id = tk.id;
+      const badgeLetter = tk.source === 'portada' ? 'P' : tk.source === 'classroom' ? 'C' : 'M';
+      const badge = tk.source
+        ? `<span class="src ${esc(tk.source)}" title="${esc(tk.course || tk.source)}">${badgeLetter}</span>`
         : '';
       li.innerHTML = `<button class="chk" data-a="chk">${icon('check', 12)}</button>` +
         (editing
-          ? `<input value="${esc(t.text)}" maxlength="120"><button class="del" data-a="del" title="Delete">${icon('x', 14)}</button>`
-          : `${badge}<span class="txt" title="${esc((t.course ? t.course + ': ' : '') + (t.fullTitle || t.text))}">${esc(t.text)}</span><span class="due">${dueLabel(t)}</span>`);
+          ? `<input value="${esc(tk.text)}" maxlength="120"><button class="del" data-a="del" title="${t('td.delete')}">${icon('x', 14)}</button>`
+          : `${badge}<span class="txt" title="${esc((tk.course ? tk.course + ': ' : '') + (tk.fullTitle || tk.text))}">${esc(tk.text)}</span><span class="due">${dueLabel(tk)}</span>`);
       el.list.appendChild(li);
     }
   }
@@ -220,46 +221,46 @@
   }
 
   I.register({
-    id: 'todo', order: 3, label: 'Tasks', icon: 'list', accent: '#30d158', height: 226,
-    titleHTML: 'Todo<span class="g">List</span>',
+    id: 'todo', order: 3, label: t('td.label'), icon: 'list', accent: '#30d158', height: 226,
+    titleHTML: t('td.title'),
     mount(root) {
       root.innerHTML = `
         <div class="todo">
           <div class="left">
-            <div class="count-row"><div class="count">0/0</div>
-              <button class="cal" title="Show / hide completed">${icon('calendar', 17)}</button></div>
-            <div class="sub">Task Done Today</div>
+            <div class="count-row"><div class="count">0</div>
+              <button class="cal" title="${t('td.toggleDone')}">${icon('calendar', 17)}</button></div>
+            <div class="sub">${t('td.manyToDo')}</div>
             <div class="btns">
-              <button class="btn" data-a="add"><span class="circ">${icon('plus', 13)}</span>Add Task</button>
-              <button class="btn dim" data-a="edit">${icon('pencil', 15)}<span>Edit Task</span></button>
+              <button class="btn" data-a="add"><span class="circ">${icon('plus', 13)}</span>${t('td.addTask')}</button>
+              <button class="btn dim" data-a="edit">${icon('pencil', 15)}<span>${t('td.editTask')}</span></button>
             </div>
           </div>
           <div class="panel">
             <ul></ul>
-            <div class="empty">${icon('list', 34)}<div>No tasks.</div></div>
+            <div class="empty">${icon('list', 34)}<div>${t('td.empty')}</div></div>
           </div>
           <div class="tform">
             <div class="tf-top">
-              <input class="tf-text" placeholder="New task…" maxlength="120">
-              <button class="btn accent" data-a="save">Save</button>
-              <button class="round" data-a="cancel" title="Cancel">${icon('x', 15)}</button>
+              <input class="tf-text" placeholder="${t('td.newPh')}" maxlength="120">
+              <button class="btn accent" data-a="save">${t('td.save')}</button>
+              <button class="round" data-a="cancel" title="${t('td.cancel')}">${icon('x', 15)}</button>
             </div>
             <div class="tf-row">
-              <input type="date" class="tf-date" title="Date">
-              <input type="time" class="tf-time" title="Time (default ${DEFAULT_TIME})">
-              <button class="chip-btn" data-q="today">Today</button>
-              <button class="chip-btn" data-q="tomorrow">Tomorrow</button>
-              <button class="chip-btn" data-q="none">No date</button>
+              <input type="date" class="tf-date">
+              <input type="time" class="tf-time">
+              <button class="chip-btn" data-q="today">${t('td.today')}</button>
+              <button class="chip-btn" data-q="tomorrow">${t('td.tomorrow')}</button>
+              <button class="chip-btn" data-q="none">${t('td.noDate')}</button>
             </div>
-            <div class="tf-hint">Set a date/time and you'll get a reminder when it's due (and on startup if it already passed).</div>
+            <div class="tf-hint">${t('td.hint')}</div>
           </div>
           <div class="tdetail">
             <div class="td-head"></div>
             <div class="td-title"></div>
             <div class="td-desc"></div>
             <div class="td-acts">
-              <button class="btn accent" data-a="open-url">Open in Moodle</button>
-              <button class="btn" data-a="detail-chk">Mark done</button>
+              <button class="btn accent" data-a="open-url">${t('td.openMoodle')}</button>
+              <button class="btn" data-a="detail-chk">${t('td.markDone')}</button>
             </div>
           </div>
         </div>`;

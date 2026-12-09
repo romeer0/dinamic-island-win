@@ -2,84 +2,87 @@
 (() => {
   const { icon } = window;
   const I = window.Island;
+  const { t, LANGUAGES } = window.I18n;
 
   I.register({
-    id: 'settings', order: 99, label: 'Settings', icon: 'gear', accent: '#d1d1d6', height: 316, titleHTML: 'Settings',
+    id: 'settings', order: 99, label: t('set.label'), icon: 'gear', accent: '#d1d1d6', height: 334, titleHTML: t('set.title'),
     mount(root) {
       const sw = (k) => `<button class="sw" data-sw="${k}"></button>`;
       let mode = null; // null | 'moodle' | 'classroom'
       let profiles = [];
       let syncSt = { moodleUrl: '', moodleCount: 0, chromeProfile: '', googleClientId: '', hasClientSecret: false, googleConnected: false, lastSync: 0 };
+      const langOpts = LANGUAGES.map((l) => `<option value="${l.code}">${l.name}</option>`).join('');
 
       root.innerHTML = `
         <div class="settings-wrap">
           <div class="settings">
             <div class="scard">
-              <div class="srow head2">General</div>
-              <div class="srow"><span class="lbl">Expand on hover</span>${sw('expandOnHover')}</div>
-              <div class="srow"><span class="lbl">Slim bar in windows</span>${sw('compactInWindow')}</div>
-              <div class="srow"><span class="lbl">24-hour clock</span>${sw('clock24')}</div>
-              <div class="srow"><span class="lbl">Navigation</span>
-                <div class="seg" data-seg="navStyle"><button data-v="icons">Icons</button><button data-v="dots">Dots</button></div></div>
-              <div class="srow" data-disprow hidden><span class="lbl">Display</span><select class="sel sel-sm" data-disp></select></div>
-              <div class="srow" data-loginrow hidden><span class="lbl">Launch at startup</span><button class="sw" data-login></button></div>
+              <div class="srow head2">${t('set.general')}</div>
+              <div class="srow"><span class="lbl">${t('set.hover')}</span>${sw('expandOnHover')}</div>
+              <div class="srow"><span class="lbl">${t('set.slim')}</span>${sw('compactInWindow')}</div>
+              <div class="srow"><span class="lbl">${t('set.clock24')}</span>${sw('clock24')}</div>
+              <div class="srow"><span class="lbl">${t('set.nav')}</span>
+                <div class="seg" data-seg="navStyle"><button data-v="icons">${t('set.icons')}</button><button data-v="dots">${t('set.dots')}</button></div></div>
+              <div class="srow"><span class="lbl">${t('set.language')}</span><select class="sel sel-sm" data-lang>${langOpts}</select></div>
+              <div class="srow" data-disprow hidden><span class="lbl">${t('set.display')}</span><select class="sel sel-sm" data-disp></select></div>
+              <div class="srow" data-loginrow hidden><span class="lbl">${t('set.startup')}</span><button class="sw" data-login></button></div>
             </div>
 
             <div class="scol-r">
               <div class="scard">
-                <div class="srow head2">Gadgets</div>
+                <div class="srow head2">${t('set.gadgets')}</div>
                 <div class="ggrid"></div>
               </div>
               <div class="scard">
-                <div class="srow head2">Sync</div>
-                <div class="srow"><span class="lbl">Moodle / iCal</span><button class="status-pill" data-open="moodle">Setup</button></div>
-                <div class="srow"><span class="lbl">Classroom</span><button class="status-pill" data-open="classroom">Setup</button></div>
+                <div class="srow head2">${t('set.sync')}</div>
+                <div class="srow"><span class="lbl">Moodle / iCal</span><button class="status-pill" data-open="moodle">${t('set.setup')}</button></div>
+                <div class="srow"><span class="lbl">Classroom</span><button class="status-pill" data-open="classroom">${t('set.setup')}</button></div>
               </div>
             </div>
 
             <div class="foot">
               <div class="foot-left">
-                <button class="chip-btn" data-export title="Export settings & tasks">Export</button>
-                <button class="chip-btn" data-import title="Import backup">Import</button>
-                <button class="chip-btn" data-wizard title="Run setup wizard">Wizard</button>
+                <button class="chip-btn" data-export>${t('set.export')}</button>
+                <button class="chip-btn" data-import>${t('set.import')}</button>
+                <button class="chip-btn" data-wizard>${t('set.wizard')}</button>
                 <span class="sync-foot"></span>
               </div>
               <div class="foot-acts">
-                <button class="chip-btn" data-syncnow>${icon('refresh', 11)} Sync</button>
-                <button class="btn danger" data-quit>${icon('power', 13)} Quit</button>
+                <button class="chip-btn" data-syncnow>${icon('refresh', 11)} ${t('set.syncNow')}</button>
+                <button class="btn danger" data-quit>${icon('power', 13)} ${t('set.quit')}</button>
               </div>
             </div>
           </div>
 
           <div class="sform" data-form="moodle">
             <div class="tf-top" style="align-items:flex-start">
-              <textarea class="tf-area" rows="3" data-in="moodleUrl" placeholder="One .ics URL per line (Moodle, Google Calendar)…"></textarea>
+              <textarea class="tf-area" rows="3" data-in="moodleUrl" placeholder="${t('set.moodlePh')}"></textarea>
               <div style="display:flex;flex-direction:column;gap:6px">
-                <button class="btn accent" data-save-moodle>Save & Sync</button>
-                <button class="chip-btn" data-cancel style="height:28px">Cancel</button>
+                <button class="btn accent" data-save-moodle>${t('set.saveSync')}</button>
+                <button class="chip-btn" data-cancel style="height:28px">${t('set.cancel')}</button>
               </div>
             </div>
             <div class="tf-row">
-              <span class="mod-sub">Open links in:</span>
+              <span class="mod-sub">${t('set.openIn')}</span>
               <select class="sel" data-prof="moodle"></select>
             </div>
-            <div class="tf-hint">Moodle → Calendario → Exportar calendario → Obtener URL del calendario.</div>
+            <div class="tf-hint">${t('set.moodleHint')}</div>
             <div class="sync-msg" data-msg="moodle"></div>
           </div>
 
           <div class="sform" data-form="classroom">
             <div class="tf-top">
-              <input class="tf-text" data-in="clientId" placeholder="Google OAuth Client ID (...apps.googleusercontent.com)">
-              <button class="btn accent" data-connect-google>Connect</button>
-              <button class="round sm" data-cancel title="Cancel">${icon('x', 14)}</button>
+              <input class="tf-text" data-in="clientId" placeholder="${t('set.cidPh')}">
+              <button class="btn accent" data-connect-google>${t('set.connect')}</button>
+              <button class="round sm" data-cancel title="${t('set.cancel')}">${icon('x', 14)}</button>
             </div>
             <div class="tf-row">
-              <input class="tf-text" type="password" data-in="clientSecret" placeholder="Client Secret (optional)">
-              <button class="chip-btn" data-save-google>Save</button>
-              <button class="chip-btn" data-disconnect-google hidden>Disconnect</button>
+              <input class="tf-text" type="password" data-in="clientSecret" placeholder="${t('set.secPh')}">
+              <button class="chip-btn" data-save-google>${t('set.save')}</button>
+              <button class="chip-btn" data-disconnect-google hidden>${t('set.disconnect')}</button>
             </div>
             <div class="tf-row">
-              <span class="mod-sub">Open links in:</span>
+              <span class="mod-sub">${t('set.openIn')}</span>
               <select class="sel" data-prof="classroom"></select>
             </div>
             <div class="sync-msg" data-msg="classroom"></div>
@@ -100,9 +103,18 @@
       const inSec = root.querySelector('[data-in=clientSecret]');
       const profSels = root.querySelectorAll('[data-prof]');
 
+      const langSel = root.querySelector('[data-lang]');
+      langSel.value = I.settings.lang || window.I18n.lang;
+      langSel.onchange = () => {
+        I.setSetting('lang', langSel.value);
+        window.api.setLang(langSel.value);
+        sessionStorage.setItem('island:reopen', 'settings');
+        location.reload();
+      };
+
       const fillProfiles = () => {
         const cur = syncSt.chromeProfile || '';
-        const opts = `<option value="">Default browser</option>` +
+        const opts = `<option value="">${t('ob.defBrowser')}</option>` +
           profiles.map((p) => `<option value="${p.id.replace(/"/g, '&quot;')}">${p.label.replace(/</g, '&lt;')}</option>`).join('');
         profSels.forEach((sel) => {
           sel.innerHTML = opts;
@@ -120,7 +132,7 @@
         const core = list.filter((g) => g.core);
         const extras = list.filter((g) => !g.core);
         gl.innerHTML = core.map(tileHTML).join('') +
-          (extras.length ? `<div class="gdiv">Extras</div>` + extras.map(tileHTML).join('') : '');
+          (extras.length ? `<div class="gdiv">${t('set.extras')}</div>` + extras.map(tileHTML).join('') : '');
       };
 
       const refresh = () => {
@@ -128,12 +140,12 @@
         root.querySelectorAll('[data-seg] button').forEach((b) => b.classList.toggle('on', I.settings.navStyle === b.dataset.v));
         drawGadgets();
         const mc = syncSt.moodleCount || (syncSt.moodleUrl ? 1 : 0);
-        btnMoodle.textContent = mc > 1 ? `${mc} URLs` : mc === 1 ? 'Active' : 'Setup';
+        btnMoodle.textContent = mc > 1 ? t('set.urls', { n: mc }) : mc === 1 ? t('set.active') : t('set.setup');
         btnMoodle.classList.toggle('on', mc > 0);
-        btnClass.textContent = syncSt.googleConnected ? 'Connected' : 'Setup';
+        btnClass.textContent = syncSt.googleConnected ? t('set.connected') : t('set.setup');
         btnClass.classList.toggle('on', !!syncSt.googleConnected);
         btnDisc.hidden = !syncSt.googleConnected;
-        btnConn.textContent = syncSt.googleConnected ? 'Reconnect' : 'Connect';
+        btnConn.textContent = syncSt.googleConnected ? t('set.reconnect') : t('set.connect');
         wrap.dataset.mode = mode || '';
       };
 
@@ -160,33 +172,33 @@
         else if (b.dataset.open) { openMode(b.dataset.open); return; }
         else if (b.hasAttribute('data-cancel')) { mode = null; }
         else if (b.hasAttribute('data-save-moodle')) {
-          msgMoodle.textContent = 'Syncing calendars…';
+          msgMoodle.textContent = t('set.syncingCal');
           const prof = root.querySelector('[data-prof=moodle]').value;
           syncSt = await window.api.syncSave({ moodleUrl: inMoodle.value, chromeProfile: prof });
           const res = await window.api.syncNow();
           if (res && res.status) syncSt = res.status;
           msgMoodle.textContent = res && res.errors && res.errors.length
             ? res.errors.join(' · ')
-            : `Synced ${(res?.tasks || []).length} tasks from ${syncSt.moodleCount || 0} calendar(s).`;
+            : t('set.syncedMsg', { n: (res?.tasks || []).length, m: syncSt.moodleCount || 0 });
         } else if (b.hasAttribute('data-save-google')) {
           const prof = root.querySelector('[data-prof=classroom]').value;
           syncSt = await window.api.syncSave({ googleClientId: inCid.value, googleClientSecret: inSec.value, chromeProfile: prof });
-          msgClass.textContent = 'Credentials saved.';
+          msgClass.textContent = t('set.credSaved');
         } else if (b.hasAttribute('data-connect-google')) {
-          msgClass.textContent = 'Complete sign-in in your browser…';
+          msgClass.textContent = t('ob.signInBrowser');
           const prof = root.querySelector('[data-prof=classroom]').value;
           syncSt = await window.api.syncSave({ googleClientId: inCid.value, googleClientSecret: inSec.value, chromeProfile: prof });
           try {
             const out = await window.api.syncGoogleConnect();
             if (out && out.status) syncSt = out.status;
-            const n = (out?.sync?.tasks || []).filter((t) => t.source === 'classroom').length;
-            msgClass.textContent = `Connected! Synced ${n} Classroom tasks.`;
+            const n = (out?.sync?.tasks || []).filter((tk) => tk.source === 'classroom').length;
+            msgClass.textContent = t('set.classSynced', { n });
           } catch (e) {
             msgClass.textContent = String(e.message || e);
           }
         } else if (b.hasAttribute('data-disconnect-google')) {
           syncSt = await window.api.syncGoogleDisconnect();
-          msgClass.textContent = 'Google Classroom disconnected.';
+          msgClass.textContent = t('set.classDisc');
         } else if (b.hasAttribute('data-export')) {
           const data = {};
           for (let i = 0; i < localStorage.length; i++) {
@@ -194,7 +206,7 @@
             if (k && k.startsWith('island:')) data[k] = localStorage.getItem(k);
           }
           const ok = await window.api.backupExport(JSON.stringify({ app: 'dynamic-island-win', version: 1, data }, null, 2));
-          if (ok) { syncFoot.textContent = 'Backup saved'; setTimeout(() => { syncFoot.textContent = ''; }, 2500); }
+          if (ok) { syncFoot.textContent = t('set.backupSaved'); setTimeout(() => { syncFoot.textContent = ''; }, 2500); }
         } else if (b.hasAttribute('data-import')) {
           try {
             const parsed = await window.api.backupImport();
@@ -204,14 +216,14 @@
               }
               location.reload();
             }
-          } catch { syncFoot.textContent = 'Invalid backup file'; setTimeout(() => { syncFoot.textContent = ''; }, 2500); }
+          } catch { syncFoot.textContent = t('set.backupBad'); setTimeout(() => { syncFoot.textContent = ''; }, 2500); }
         } else if (b.hasAttribute('data-syncnow')) {
-          syncFoot.textContent = 'Syncing…';
+          syncFoot.textContent = t('set.syncing');
           const res = await window.api.syncNow();
           if (res && res.status) syncSt = res.status;
           syncFoot.textContent = res?.errors?.length
             ? res.errors[0]
-            : `Synced ${res?.tasks?.length || 0} tasks`;
+            : t('set.syncedShort', { n: res?.tasks?.length || 0 });
           setTimeout(() => { syncFoot.textContent = ''; }, 3500);
         } else if (b.hasAttribute('data-wizard')) {
           if (I.openOnboarding) I.openOnboarding();
@@ -229,7 +241,7 @@
         if (!Array.isArray(list) || list.length <= 1) return;
         const row = root.querySelector('[data-disprow]');
         const sel = root.querySelector('[data-disp]');
-        sel.innerHTML = `<option value="">Primary</option>` +
+        sel.innerHTML = `<option value="">${t('set.primary')}</option>` +
           list.map((d) => `<option value="${d.id}">${d.label}</option>`).join('');
         sel.value = cur || '';
         sel.onchange = () => window.api.setDisplay(sel.value);
