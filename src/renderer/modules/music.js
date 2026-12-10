@@ -11,7 +11,14 @@
   let receivedAt = performance.now();
   let art = null;
   let muted = false;
+  let timeTimer = 0;
   let el = {};
+
+  function syncTimer() {
+    const need = !!(st.playing && I.expanded && I.current === 'music');
+    if (need && !timeTimer) timeTimer = setInterval(renderTime, 250);
+    else if (!need && timeTimer) { clearInterval(timeTimer); timeTimer = 0; }
+  }
 
   function position() {
     if (!st.active) return 0;
@@ -49,10 +56,11 @@
     receivedAt = performance.now();
     renderStatic();
     renderTime();
+    syncTimer();
   }
 
   I.register({
-    id: 'music', order: 1, label: t('mus.label'), icon: 'note', accent: '#ff375f', height: 214, titleHTML: '',
+    id: 'music', order: 1, eager: true, label: t('mus.label'), icon: 'note', accent: '#ff375f', height: 214, titleHTML: '',
     mount(root) {
       root.innerHTML = `
         <div class="music">
@@ -81,7 +89,7 @@
       el.next.onclick = () => window.api.media('next');
       el.play.onclick = () => {
         window.api.media('toggle');
-        st.playing = !st.playing; st.pos = position(); receivedAt = performance.now(); renderStatic(); // respuesta inmediata
+        st.playing = !st.playing; st.pos = position(); receivedAt = performance.now(); renderStatic(); syncTimer(); // respuesta inmediata
       };
       el.mute.onclick = () => {
         window.api.media('mute');
@@ -102,7 +110,9 @@
       renderStatic();
       window.api.onMedia(onMedia);
       window.api.lastMedia().then(onMedia).catch(() => {});
-      setInterval(() => { if (I.expanded && I.current === 'music') renderTime(); }, 250);
+      I.on('expanded', syncTimer);
+      I.on('view', syncTimer);
     },
+    onShow() { renderTime(); syncTimer(); },
   });
 })();

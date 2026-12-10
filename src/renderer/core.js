@@ -44,6 +44,10 @@
     .map((m) => ({ id: m.id, label: m.label, icon: m.icon, accent: m.accent, core: CORE_GADGETS.has(m.id), on: isEnabled(m.id) }));
   function setEnabled(id, v) {
     enabled[id] = !!v; Store.set('gadgets', enabled);
+    if (id === 'clipboard') {
+      if (v) ensureMounted(modules.find((x) => x.id === 'clipboard'));
+      window.api.setClipboardWatch(isEnabled('clipboard'));
+    }
     buildNav(); renderPill();
     if (current && !isEnabled(current.id)) show(active()[0].id);
     else if (current) show(current.id);
@@ -123,9 +127,16 @@
     });
   }
 
+  function ensureMounted(m) {
+    if (!m || m._mounted) return;
+    m._mounted = true;
+    m.mount(m.root);
+  }
+
   function show(id) {
     const m = modules.find((x) => x.id === id);
     if (!m) return;
+    ensureMounted(m);
     current = m;
     modules.forEach((x) => x.root.classList.toggle('active', x === m));
     document.querySelectorAll('#nav button, #dots button').forEach((b) => b.classList.toggle('active', b.dataset.view === id));
@@ -155,6 +166,7 @@
     islandEl.classList.toggle('expanded', v);
     islandEl.classList.toggle('collapsed', !v);
     updateCompact();
+    window.api.sendExpanded(v);
     if (v && current && current.onShow) current.onShow();
     emit('expanded', v);
   }
@@ -246,10 +258,11 @@
       sec.className = 'view'; sec.dataset.view = m.id;
       viewsEl.appendChild(sec);
       m.root = sec;
-      m.mount(sec);
+      if (m.eager || (m.id === 'clipboard' && isEnabled('clipboard'))) ensureMounted(m);
     });
     buildNav();
     applyNavStyle();
+    window.api.setClipboardWatch(isEnabled('clipboard'));
     on('settings', (k) => { if (k === 'navStyle') applyNavStyle(); if (k === 'clock24') tickClock(); if (k === 'dnd') renderDnd(); update(); updateCompact(); });
 
     initBattery();
@@ -405,6 +418,7 @@
             if (loc && loc.name) {
               cityLoc = loc;
               cIn.value = loc.name;
+              Store.set('weatherLoc', loc);
               emit('weather:loc', loc);
               cityMsg = t('ob.locSet', { name: loc.name });
             } else {
@@ -418,10 +432,10 @@
           if (q && (!cityLoc || q.toLowerCase() !== String(cityLoc.name || '').toLowerCase())) {
             try {
               const loc = await window.api.weatherGeocode(q);
-              if (loc && loc.name) { cityLoc = loc; emit('weather:loc', loc); }
+              if (loc && loc.name) { cityLoc = loc; Store.set('weatherLoc', loc); emit('weather:loc', loc); }
             } catch { /* ignore */ }
           } else if (!cityLoc) {
-            window.api.weatherAutoLoc().then((loc) => { if (loc) emit('weather:loc', loc); }).catch(() => {});
+            window.api.weatherAutoLoc().then((loc) => { if (loc) { Store.set('weatherLoc', loc); emit('weather:loc', loc); } }).catch(() => {});
           }
           obStep = 2; draw();
         };

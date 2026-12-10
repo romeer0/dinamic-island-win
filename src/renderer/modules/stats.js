@@ -4,6 +4,13 @@
   const I = window.Island;
   const { t } = window.I18n;
   let el = {};
+  let pollTimer = 0;
+
+  function syncTimer() {
+    const need = !!(I.expanded && I.current === 'stats');
+    if (need && !pollTimer) pollTimer = setInterval(poll, 2000);
+    else if (!need && pollTimer) { clearInterval(pollTimer); pollTimer = 0; }
+  }
 
   function fmtUptime(sec) {
     const h = Math.floor(sec / 3600);
@@ -54,8 +61,9 @@
       const q = (s) => root.querySelector(s);
       el = { cpuVal: q('.cpu-v'), cpuRing: q('.cpu-r'), ramVal: q('.ram-v'), ramRing: q('.ram-r'), ramSub: q('.ram-sub'), upVal: q('.up-v') };
 
-      setInterval(() => { if (I.expanded && I.current === 'stats') poll(); }, 2000);
+      I.on('expanded', syncTimer);
+      I.on('view', syncTimer);
     },
-    onShow() { poll(); },
+    onShow() { poll(); syncTimer(); },
   });
 })();

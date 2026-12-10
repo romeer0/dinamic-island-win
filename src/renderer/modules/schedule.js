@@ -14,6 +14,24 @@
   let holidaysByDate = {};
   let holMeta = { countryCode: '', regionCode: '' };
   let el = {};
+  let tickTimer = 0;
+
+  function syncTimer() {
+    const need = !!(I.expanded && I.current === 'schedule' && !adding);
+    if (need && !tickTimer) tickTimer = setInterval(() => { if (!adding) render(); }, 30000);
+    else if (!need && tickTimer) { clearInterval(tickTimer); tickTimer = 0; }
+  }
+
+  if (I.Store.get('gadgets', {}).schedule === undefined) {
+    window.api.scheduleGet().then((priv) => {
+      if (Array.isArray(priv) && priv.length > 0) {
+        classes = priv;
+        I.Store.set('schedule', classes);
+        if (I.Store.get('gadgets', {}).schedule === undefined) I.setEnabled('schedule', true);
+        if (el.list) render();
+      }
+    }).catch(() => {});
+  }
 
   const save = () => {
     I.Store.set('schedule', classes);
@@ -190,11 +208,13 @@
       }).catch(() => {});
 
       I.on('weather:loc', (newLoc) => loadHolidays(newLoc));
+      I.on('expanded', syncTimer);
+      I.on('view', syncTimer);
       loadHolidays();
 
       render();
-      setInterval(() => { if (I.expanded && I.current === 'schedule' && !adding) render(); }, 30000);
+      syncTimer();
     },
-    onShow() { if (el.list && !adding) render(); },
+    onShow() { if (el.list && !adding) render(); syncTimer(); },
   });
 })();

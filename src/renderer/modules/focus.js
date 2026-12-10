@@ -11,7 +11,13 @@
   let running = false;
   let endAt = 0;
   let modeLabel = t('foc.focus');
+  let tickTimer = 0;
   let el = {};
+
+  function syncTimer() {
+    if (running && !tickTimer) tickTimer = setInterval(tick, 250);
+    else if (!running && tickTimer) { clearInterval(tickTimer); tickTimer = 0; }
+  }
 
   const fmt = (s) => `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
 
@@ -28,6 +34,7 @@
       g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
       osc.connect(g); g.connect(ctx.destination);
       osc.start(); osc.stop(ctx.currentTime + 0.42);
+      setTimeout(() => ctx.close().catch(() => {}), 600);
     } catch { /* ignorar */ }
   }
 
@@ -43,6 +50,7 @@
 
   function setPreset(mins, label) {
     running = false;
+    syncTimer();
     totalSec = mins * 60;
     remSec = totalSec;
     modeLabel = label;
@@ -50,10 +58,11 @@
   }
 
   function tick() {
-    if (!running) return;
+    if (!running) { syncTimer(); return; }
     remSec = (endAt - Date.now()) / 1000;
     if (remSec <= 0) {
       running = false;
+      syncTimer();
       remSec = 0;
       render();
       beep();
@@ -113,14 +122,14 @@
           if (remSec <= 0) remSec = totalSec;
           running = !running;
           if (running) endAt = Date.now() + remSec * 1000;
+          syncTimer();
           render();
         } else if (b.dataset.a === 'reset') {
-          running = false; remSec = totalSec; render();
+          running = false; syncTimer(); remSec = totalSec; render();
         }
       });
 
       render();
-      setInterval(tick, 250);
     },
   });
 })();

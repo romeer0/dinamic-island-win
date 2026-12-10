@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('api', {
 
   // renderer -> main
   sendRect: (r) => ipcRenderer.send('island:rect', r),
+  sendExpanded: (v) => ipcRenderer.send('island:expanded', !!v),
+  setClipboardWatch: (v) => ipcRenderer.send('clipboard:watch', !!v),
   media: (cmd, arg) => ipcRenderer.send('media:cmd', cmd, arg),
 
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },

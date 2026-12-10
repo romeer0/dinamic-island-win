@@ -221,7 +221,7 @@
   }
 
   I.register({
-    id: 'todo', order: 3, label: t('td.label'), icon: 'list', accent: '#30d158', height: 226,
+    id: 'todo', order: 3, eager: true, label: t('td.label'), icon: 'list', accent: '#30d158', height: 226,
     titleHTML: t('td.title'),
     mount(root) {
       root.innerHTML = `

@@ -1,12 +1,12 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Web.Script.Serialization;
 using Windows.Media.Control;
 using Windows.Storage.Streams;
 
@@ -44,6 +44,18 @@ internal static class Program {
   [DllImport("user32.dll")]
   private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
 
+  [DllImport("kernel32.dll", SetLastError = true)]
+  private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
+
+  [DllImport("kernel32.dll", SetLastError = true)]
+  private static extern bool CloseHandle(IntPtr hObject);
+
+  [DllImport("kernel32.dll", SetLastError = true)]
+  private static extern bool SetProcessWorkingSetSize(IntPtr hProcess, IntPtr dwMinimumWorkingSetSize, IntPtr dwMaximumWorkingSetSize);
+
+  private const uint PROCESS_SET_QUOTA = 0x0100;
+  private const uint PROCESS_QUERY_INFORMATION = 0x0400;
+
   [StructLayout(LayoutKind.Sequential)]
   private struct RECT {
     public int Left, Top, Right, Bottom;
@@ -57,12 +69,117 @@ internal static class Program {
     public int dwFlags;
   }
 
-  private static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
   private static readonly object OutLock = new object();
+  private static readonly StringBuilder _clsBuf = new StringBuilder(128);
+  private static readonly Regex _cmdRe = new Regex("\"cmd\"\\s*:\\s*\"([^\"]+)\"", RegexOptions.Compiled);
+  private static readonly Regex _argStrRe = new Regex("\"arg\"\\s*:\\s*\"([^\"]*)\"", RegexOptions.Compiled);
+  private static readonly Regex _argNumRe = new Regex("\"arg\"\\s*:\\s*(-?\\d+(?:\\.\\d+)?)", RegexOptions.Compiled);
 
   private static string _lastKey = "";
   private static bool _needThumb = false;
   private static int _thumbTries = 0;
+  private static bool? _lastActive = null;
+  private static bool _lastPlaying = false;
+  private static double _lastDur = -1;
+  private static double _lastEmitPos = 0;
+  private static long _lastEmitMs = 0;
+
+  private static void TrimSelf() {
+    try {
+      GC.Collect(2, GCCollectionMode.Optimized);
+      GC.WaitForPendingFinalizers();
+      SetProcessWorkingSetSize(Process.GetCurrentProcess().Handle, (IntPtr)(-1), (IntPtr)(-1));
+    } catch { }
+  }
+
+  private static void TrimPids(string csv) {
+    if (!string.IsNullOrEmpty(csv)) {
+      string[] parts = csv.Split(',');
+      for (int i = 0; i < parts.Length; i++) {
+        uint pid;
+        if (!uint.TryParse(parts[i].Trim(), out pid) || pid == 0) continue;
+        IntPtr h = OpenProcess(PROCESS_SET_QUOTA | PROCESS_QUERY_INFORMATION, false, pid);
+        if (h != IntPtr.Zero) {
+          try { SetProcessWorkingSetSize(h, (IntPtr)(-1), (IntPtr)(-1)); } catch { }
+          CloseHandle(h);
+        }
+      }
+    }
+    TrimSelf();
+  }
+
+  private static void AppendJsonStr(StringBuilder sb, string s) {
+    sb.Append('"');
+    if (!string.IsNullOrEmpty(s)) {
+      for (int i = 0; i < s.Length; i++) {
+        char c = s[i];
+        switch (c) {
+          case '"': sb.Append("\\\""); break;
+          case '\\': sb.Append("\\\\"); break;
+          case '\b': sb.Append("\\b"); break;
+          case '\f': sb.Append("\\f"); break;
+          case '\n': sb.Append("\\n"); break;
+          case '\r': sb.Append("\\r"); break;
+          case '\t': sb.Append("\\t"); break;
+          default:
+            if (c < 0x20) sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+            else sb.Append(c);
+            break;
+        }
+      }
+    }
+    sb.Append('"');
+  }
+
+  private static void EmitLine(string json) {
+    lock (OutLock) {
+      Console.Out.WriteLine(json);
+      Console.Out.Flush();
+    }
+  }
+
+  private static void EmitFg(bool inWindow, bool fullscreen) {
+    EmitLine("{\"kind\":\"fg\",\"inWindow\":" + (inWindow ? "true" : "false") +
+      ",\"fullscreen\":" + (fullscreen ? "true" : "false") + "}");
+  }
+
+  private static void EmitInactive(string extraKey, string extraVal) {
+    var sb = new StringBuilder(64);
+    sb.Append("{\"active\":false");
+    if (!string.IsNullOrEmpty(extraKey)) {
+      sb.Append(',');
+      AppendJsonStr(sb, extraKey);
+      sb.Append(':');
+      if (extraKey == "unsupported") sb.Append(extraVal);
+      else AppendJsonStr(sb, extraVal);
+    }
+    sb.Append('}');
+    EmitLine(sb.ToString());
+  }
+
+  private static void EmitMedia(string key, string app, string title, string artist, string album,
+      bool playing, double pos, double dur, string art) {
+    var sb = new StringBuilder(art != null ? art.Length + 256 : 256);
+    sb.Append("{\"active\":true,\"key\":");
+    AppendJsonStr(sb, key);
+    sb.Append(",\"app\":");
+    AppendJsonStr(sb, app);
+    sb.Append(",\"title\":");
+    AppendJsonStr(sb, title);
+    sb.Append(",\"artist\":");
+    AppendJsonStr(sb, artist);
+    sb.Append(",\"album\":");
+    AppendJsonStr(sb, album);
+    sb.Append(",\"playing\":").Append(playing ? "true" : "false");
+    sb.Append(",\"pos\":").Append(Math.Round(pos, 2).ToString(CultureInfo.InvariantCulture));
+    sb.Append(",\"dur\":").Append(Math.Round(dur, 2).ToString(CultureInfo.InvariantCulture));
+    if (!string.IsNullOrEmpty(art)) {
+      sb.Append(",\"art\":");
+      AppendJsonStr(sb, art);
+    }
+    sb.Append('}');
+    EmitLine(sb.ToString());
+  }
 
   private static void GetForegroundState(uint selfPid, out bool inWindow, out bool fullscreen) {
     inWindow = false;
@@ -83,9 +200,9 @@ internal static class Program {
     GetWindowThreadProcessId(h, out pid);
     if (pid == 0 || (selfPid != 0 && pid == selfPid)) return;
 
-    var sb = new StringBuilder(128);
-    GetClassName(h, sb, sb.Capacity);
-    string cls = sb.ToString();
+    _clsBuf.Clear();
+    GetClassName(h, _clsBuf, _clsBuf.Capacity);
+    string cls = _clsBuf.ToString();
     if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" ||
         cls == "Shell_SecondaryTrayWnd" || cls == "NotifyIconOverflowWindow" ||
         cls == "TopLevelWindowForOverflowXamlIsland") {
@@ -127,14 +244,6 @@ internal static class Program {
     if (!normalMaximized) fullscreen = true;
   }
 
-  private static void Emit(object obj) {
-    string line = Json.Serialize(obj);
-    lock (OutLock) {
-      Console.Out.WriteLine(line);
-      Console.Out.Flush();
-    }
-  }
-
   private static T AwaitOp<T>(Windows.Foundation.IAsyncOperation<T> op) {
     if (op == null) return default(T);
     var t = op.AsTask();
@@ -162,12 +271,15 @@ internal static class Program {
     }
   }
 
-  private static void PollMedia(GlobalSystemMediaTransportControlsSessionManager mgr) {
+  private static void PollMedia(GlobalSystemMediaTransportControlsSessionManager mgr, bool force, long nowMs) {
     if (mgr == null) return;
     GlobalSystemMediaTransportControlsSession s = mgr.GetCurrentSession();
     if (s == null) {
-      _lastKey = "";
-      Emit(new Dictionary<string, object> { { "active", false } });
+      if (_lastActive != false || force) {
+        _lastActive = false;
+        _lastKey = "";
+        EmitInactive(null, null);
+      }
       return;
     }
 
@@ -181,7 +293,8 @@ internal static class Program {
     string app = s.SourceAppUserModelId ?? "";
     string key = app + "|" + title + "|" + artist;
 
-    if (key != _lastKey) {
+    bool keyChanged = key != _lastKey;
+    if (keyChanged) {
       _lastKey = key;
       _needThumb = true;
       _thumbTries = 0;
@@ -202,55 +315,67 @@ internal static class Program {
       if (dur > 0 && pos > dur) pos = dur;
     }
 
-    var payload = new Dictionary<string, object> {
-      { "active", true },
-      { "key", key },
-      { "app", app },
-      { "title", title },
-      { "artist", artist },
-      { "album", album },
-      { "playing", playing },
-      { "pos", Math.Round(pos, 2) },
-      { "dur", Math.Round(dur, 2) },
-    };
-
+    string thumb = null;
     if (_needThumb && props != null) {
-      string thumb = GetThumb(props);
+      thumb = GetThumb(props);
       _thumbTries++;
-      if (!string.IsNullOrEmpty(thumb)) {
-        payload["art"] = thumb;
-        _needThumb = false;
-      } else if (_thumbTries >= 6) {
+      if (!string.IsNullOrEmpty(thumb) || _thumbTries >= 6) {
         _needThumb = false;
       }
     }
 
-    Emit(payload);
+    double expectedPos = _lastEmitPos + (_lastPlaying ? (nowMs - _lastEmitMs) / 1000.0 : 0);
+    if (_lastDur > 0 && expectedPos > _lastDur) expectedPos = _lastDur;
+
+    bool shouldEmit = force || _lastActive != true || keyChanged || playing != _lastPlaying ||
+                      Math.Abs(dur - _lastDur) > 0.5 || !string.IsNullOrEmpty(thumb) ||
+                      (playing && Math.Abs(pos - expectedPos) > 2.0) ||
+                      (!playing && Math.Abs(pos - _lastEmitPos) > 1.0);
+
+    if (!shouldEmit) return;
+
+    _lastActive = true;
+    _lastPlaying = playing;
+    _lastDur = dur;
+    _lastEmitPos = pos;
+    _lastEmitMs = nowMs;
+
+    EmitMedia(key, app, title, artist, album, playing, pos, dur, thumb);
   }
 
-  private static void HandleCommand(string line, GlobalSystemMediaTransportControlsSessionManager mgr) {
-    var cmdObj = Json.Deserialize<Dictionary<string, object>>(line);
-    if (cmdObj == null || !cmdObj.ContainsKey("cmd")) return;
-    string cmd = Convert.ToString(cmdObj["cmd"]);
+  private static bool HandleCommand(string line, GlobalSystemMediaTransportControlsSessionManager mgr) {
+    var m = _cmdRe.Match(line);
+    if (!m.Success) return false;
+    string cmd = m.Groups[1].Value;
+    if (cmd == "trim") {
+      var a = _argStrRe.Match(line);
+      TrimPids(a.Success ? a.Groups[1].Value : "");
+      return false;
+    }
     if (cmd == "mute") {
       keybd_event(0xAD, 0, 0, UIntPtr.Zero);
       keybd_event(0xAD, 0, 2, UIntPtr.Zero);
-      return;
+      return true;
     }
-    if (mgr == null) return;
+    if (mgr == null) return false;
     var s = mgr.GetCurrentSession();
-    if (s == null) return;
+    if (s == null) return false;
     switch (cmd) {
-      case "toggle": AwaitOp(s.TryTogglePlayPauseAsync()); break;
-      case "next": AwaitOp(s.TrySkipNextAsync()); break;
-      case "prev": AwaitOp(s.TrySkipPreviousAsync()); break;
+      case "toggle": AwaitOp(s.TryTogglePlayPauseAsync()); return true;
+      case "next": AwaitOp(s.TrySkipNextAsync()); return true;
+      case "prev": AwaitOp(s.TrySkipPreviousAsync()); return true;
       case "seek":
-        if (cmdObj.ContainsKey("arg") && cmdObj["arg"] != null) {
-          double sec = Convert.ToDouble(cmdObj["arg"], System.Globalization.CultureInfo.InvariantCulture);
-          AwaitOp(s.TryChangePlaybackPositionAsync((long)(sec * 10000000.0)));
+        var n = _argNumRe.Match(line);
+        if (n.Success) {
+          double sec;
+          if (double.TryParse(n.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out sec)) {
+            AwaitOp(s.TryChangePlaybackPositionAsync((long)(sec * 10000000.0)));
+            return true;
+          }
         }
         break;
     }
+    return false;
   }
 
   private static int Main() {
@@ -266,7 +391,7 @@ internal static class Program {
     } catch { }
 
     if (mgr == null) {
-      Emit(new Dictionary<string, object> { { "active", false }, { "unsupported", true } });
+      EmitInactive("unsupported", "true");
     }
 
     var reader = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
@@ -274,23 +399,25 @@ internal static class Program {
     var sw = Stopwatch.StartNew();
     long lastPoll = -5000;
     long lastFg = -5000;
+    long lastTrim = 0;
+    bool didBootTrim = false;
     bool? lastInWin = null;
     bool? lastFs = null;
 
     while (true) {
+      long nowMs = sw.ElapsedMilliseconds;
       bool force = false;
       if (readTask.IsCompleted) {
         string line = readTask.Result;
         if (line == null) break;
         readTask = reader.ReadLineAsync();
         try {
-          HandleCommand(line, mgr);
-          force = true;
+          force = HandleCommand(line, mgr);
         } catch { }
       }
 
-      if (sw.ElapsedMilliseconds - lastFg >= 150) {
-        lastFg = sw.ElapsedMilliseconds;
+      if (nowMs - lastFg >= 150) {
+        lastFg = nowMs;
         try {
           bool inWin;
           bool fs;
@@ -298,25 +425,31 @@ internal static class Program {
           if (!lastInWin.HasValue || lastInWin.Value != inWin || !lastFs.HasValue || lastFs.Value != fs) {
             lastInWin = inWin;
             lastFs = fs;
-            Emit(new Dictionary<string, object> {
-              { "kind", "fg" },
-              { "inWindow", inWin },
-              { "fullscreen", fs },
-            });
+            EmitFg(inWin, fs);
           }
         } catch { }
       }
 
-      if (mgr != null && (force || sw.ElapsedMilliseconds - lastPoll >= 1000)) {
-        lastPoll = sw.ElapsedMilliseconds;
+      int pollInterval = _lastActive == true ? 1000 : 2000;
+      if (mgr != null && (force || nowMs - lastPoll >= pollInterval)) {
+        lastPoll = nowMs;
         try {
-          PollMedia(mgr);
+          PollMedia(mgr, force, nowMs);
         } catch (Exception ex) {
-          Emit(new Dictionary<string, object> { { "active", false }, { "error", ex.Message } });
+          EmitInactive("error", ex.Message);
         }
       }
 
-      Thread.Sleep(60);
+      if (!didBootTrim && nowMs >= 3000) {
+        didBootTrim = true;
+        lastTrim = nowMs;
+        TrimSelf();
+      } else if (_lastActive != true && nowMs - lastTrim >= 60000) {
+        lastTrim = nowMs;
+        TrimSelf();
+      }
+
+      Thread.Sleep(80);
     }
     return 0;
   }

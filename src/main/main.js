@@ -1,6 +1,6 @@
 'use strict';
 const {
-  app, BrowserWindow, Tray, Menu, screen, ipcMain, shell, nativeImage, Notification, powerMonitor, clipboard, dialog,
+  app, BrowserWindow, Tray, Menu, screen, ipcMain, shell, nativeImage, Notification, powerMonitor, clipboard, dialog, session,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -26,6 +26,9 @@ let lastInWindow = false;
 let lastFullscreen = false;
 let userHidden = false;
 let wakeTimer = null;
+let trimTimer = null;
+let clipTimer = null;
+let islandExpanded = false;
 let syncMgr = null;
 let hover = false;
 let ignoring = true;
@@ -46,6 +49,19 @@ if (!app.requestSingleInstanceLock()) {
   process.exit(0);
 }
 app.setAppUserModelId('com.example.dynamicisland');
+
+// Optimización de RAM: sin proceso GPU dedicado ni cachés/servicios innecesarios de Chromium
+app.disableHardwareAcceleration();
+app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
+app.commandLine.appendSwitch('disable-http-cache');
+app.commandLine.appendSwitch('disable-background-networking');
+app.commandLine.appendSwitch('disable-component-update');
+app.commandLine.appendSwitch('disable-default-apps');
+app.commandLine.appendSwitch('disable-extensions');
+app.commandLine.appendSwitch('disable-sync');
+app.commandLine.appendSwitch('disable-features', 'SpareRendererForSitePerProcess,BackForwardCache,MediaRouter,OptimizationHints,Translate');
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=64 --optimize-for-size');
+app.commandLine.appendSwitch('renderer-process-limit', '1');
 
 // ---------------------------------------------------------------- ventana
 function getTargetDisplay() {
@@ -94,6 +110,8 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       backgroundThrottling: false,
+      spellcheck: false,
+      v8CacheOptions: 'none',
     },
   });
 
@@ -114,7 +132,7 @@ function createWindow() {
 
   // Detección de hover por sondeo del cursor: funciona aunque la ventana esté en
   // modo "click-through" y también mientras se arrastran archivos desde el Explorador.
-  setInterval(pollCursor, 40);
+  setInterval(pollCursor, 60);
 }
 
 function applyFullscreenState(fs) {
@@ -251,6 +269,16 @@ function startMedia() {
           applyFullscreenState(msg.fullscreen);
         }
       } else {
+        if (msg && typeof msg.art === 'string' && msg.art.startsWith('data:image/')) {
+          try {
+            const img = nativeImage.createFromDataURL(msg.art);
+            if (!img.isEmpty()) {
+              const sz = img.getSize();
+              const small = (sz.width > 128 || sz.height > 128) ? img.resize({ width: 128, height: 128 }) : img;
+              msg.art = 'data:image/jpeg;base64,' + small.toJPEG(82).toString('base64');
+            }
+          } catch { /* mantener carátula original si falla */ }
+        }
         lastMedia = msg;
         if (win && !win.isDestroyed()) win.webContents.send('media', lastMedia);
       }
@@ -274,6 +302,15 @@ function sendMedia(cmd, arg) {
 ipcMain.on('island:rect', (_e, r) => {
   if (r && [r.left, r.right, r.bottom].every(Number.isFinite)) rect = r;
 });
+ipcMain.on('island:expanded', (_e, v) => {
+  const next = !!v;
+  if (next === islandExpanded) return;
+  islandExpanded = next;
+  clearTimeout(trimTimer);
+  if (!next) {
+    trimTimer = setTimeout(() => { trimIdleMemory(); }, 20000);
+  }
+});
 ipcMain.on('media:cmd', (_e, cmd, arg) => sendMedia(String(cmd), arg));
 ipcMain.handle('media:last', () => lastMedia);
 ipcMain.handle('fg:last', () => lastInWindow);
@@ -281,13 +318,24 @@ ipcMain.handle('fullscreen:last', () => lastFullscreen);
 
 ipcMain.handle('file:icon', async (_e, p) => {
   try {
-    const img = await app.getFileIcon(String(p), { size: 'normal' });
-    iconCache.set(p, img);
+    const key = String(p);
+    const img = await app.getFileIcon(key, { size: 'normal' });
+    if (!iconCache.has(key) && iconCache.size >= 40) {
+      const oldest = iconCache.keys().next().value;
+      if (oldest !== undefined) iconCache.delete(oldest);
+    }
+    iconCache.set(key, img);
     return img.toDataURL();
   } catch { return null; }
 });
-ipcMain.handle('file:existing', (_e, list) =>
-  (Array.isArray(list) ? list : []).filter((p) => typeof p === 'string' && fs.existsSync(p)));
+ipcMain.handle('file:existing', (_e, list) => {
+  const ok = (Array.isArray(list) ? list : []).filter((p) => typeof p === 'string' && fs.existsSync(p));
+  const okSet = new Set(ok);
+  for (const k of iconCache.keys()) {
+    if (!okSet.has(k)) iconCache.delete(k);
+  }
+  return ok;
+});
 
 // Arrastrar un archivo del estante hacia fuera (copia nativa hacia Explorador, Discord, etc.)
 ipcMain.on('shelf:drag', (e, p) => {
@@ -595,9 +643,15 @@ ipcMain.handle('backup:import', async () => {
 
 // ---------------------------------------------------------------- portapapeles, stats y lanzador
 let lastClip = '';
-function startClipboardWatch() {
+function setClipboardWatch(enabled) {
+  if (!enabled) {
+    if (clipTimer) { clearInterval(clipTimer); clipTimer = null; }
+    lastClip = '';
+    return;
+  }
+  if (clipTimer) return;
   try { lastClip = clipboard.readText() || ''; } catch { lastClip = ''; }
-  setInterval(() => {
+  clipTimer = setInterval(() => {
     if (quitting) return;
     try {
       const txt = clipboard.readText() || '';
@@ -608,6 +662,7 @@ function startClipboardWatch() {
     } catch { /* ignorar */ }
   }, 1000);
 }
+ipcMain.on('clipboard:watch', (_e, on) => setClipboardWatch(!!on));
 ipcMain.on('clipboard:write', (_e, txt) => {
   const s = String(txt || '');
   lastClip = s;
@@ -691,6 +746,17 @@ function initAutoLaunch() {
   }
 }
 
+function trimIdleMemory() {
+  if (quitting || islandExpanded || !ps) return;
+  try { session.defaultSession.clearCache().catch(() => {}); } catch { /* */ }
+  try {
+    const pids = app.getAppMetrics()
+      .map((m) => m.pid)
+      .filter((id) => Number.isInteger(id) && id > 0);
+    if (pids.length) sendMedia('trim', pids.join(','));
+  } catch { /* */ }
+}
+
 // ---------------------------------------------------------------- ciclo de vida
 app.whenReady().then(() => {
   syncMgr = new SyncManager(app.getPath('userData'));
@@ -698,10 +764,11 @@ app.whenReady().then(() => {
   createWindow();
   createTray();
   startMedia();
-  startClipboardWatch();
   setupPowerMonitor();
   setTimeout(() => runSync().catch(() => {}), 3500);
   setInterval(() => runSync().catch(() => {}), 15 * 60000);
+  setTimeout(() => trimIdleMemory(), 15000);
+  setInterval(() => trimIdleMemory(), 120000);
   screen.on('display-metrics-changed', placeWindow);
   screen.on('display-added', placeWindow);
   screen.on('display-removed', placeWindow);
