@@ -763,7 +763,7 @@ function listBrowserProfiles() {
       const cache = d.profile?.info_cache || {};
       for (const [dir, info] of Object.entries(cache)) {
         const who = info.user_name ? ` (${info.user_name})` : '';
-        out.push({ id: `${s.kind}:${dir}`, label: `${s.name} · ${info.name || dir}${who}` });
+        out.push({ id: `${s.kind}:${dir}`, label: `${s.name} · ${info.name || dir}${who}`, email: info.user_name || '' });
       }
     } catch { /* ignorar */ }
   }
@@ -782,7 +782,18 @@ function openUrlWithProfile(url, profileSpec) {
     }
     const exe = browserExecutables()[kind];
     if (exe && dir) {
-      const child = spawn(exe, [`--profile-directory=${dir}`, url], {
+      let targetUrl = url;
+      try {
+        const u = new URL(url);
+        if (u.hostname.toLowerCase() === 'classroom.google.com' && !u.searchParams.has('authuser')) {
+          const prof = listBrowserProfiles().find((p) => p.id === `${kind}:${dir}`);
+          if (prof && prof.email) {
+            u.searchParams.set('authuser', prof.email);
+            targetUrl = u.toString();
+          }
+        }
+      } catch { /* ignore */ }
+      const child = spawn(exe, [`--profile-directory=${dir}`, targetUrl], {
         detached: true,
         stdio: 'ignore',
         windowsHide: false,

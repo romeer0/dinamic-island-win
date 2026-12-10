@@ -173,21 +173,24 @@
         else if (b.hasAttribute('data-cancel')) { mode = null; }
         else if (b.hasAttribute('data-save-moodle')) {
           msgMoodle.textContent = t('set.syncingCal');
-          const prof = root.querySelector('[data-prof=moodle]').value;
-          syncSt = await window.api.syncSave({ moodleUrl: inMoodle.value, chromeProfile: prof });
+          const cfg = { moodleUrl: inMoodle.value };
+          if (profiles.length > 0) cfg.chromeProfile = root.querySelector('[data-prof=moodle]').value;
+          syncSt = await window.api.syncSave(cfg);
           const res = await window.api.syncNow();
           if (res && res.status) syncSt = res.status;
           msgMoodle.textContent = res && res.errors && res.errors.length
             ? res.errors.join(' · ')
             : t('set.syncedMsg', { n: (res?.tasks || []).length, m: syncSt.moodleCount || 0 });
         } else if (b.hasAttribute('data-save-google')) {
-          const prof = root.querySelector('[data-prof=classroom]').value;
-          syncSt = await window.api.syncSave({ googleClientId: inCid.value, googleClientSecret: inSec.value, chromeProfile: prof });
+          const cfg = { googleClientId: inCid.value, googleClientSecret: inSec.value };
+          if (profiles.length > 0) cfg.chromeProfile = root.querySelector('[data-prof=classroom]').value;
+          syncSt = await window.api.syncSave(cfg);
           msgClass.textContent = t('set.credSaved');
         } else if (b.hasAttribute('data-connect-google')) {
           msgClass.textContent = t('ob.signInBrowser');
-          const prof = root.querySelector('[data-prof=classroom]').value;
-          syncSt = await window.api.syncSave({ googleClientId: inCid.value, googleClientSecret: inSec.value, chromeProfile: prof });
+          const cfg = { googleClientId: inCid.value, googleClientSecret: inSec.value };
+          if (profiles.length > 0) cfg.chromeProfile = root.querySelector('[data-prof=classroom]').value;
+          syncSt = await window.api.syncSave(cfg);
           try {
             const out = await window.api.syncGoogleConnect();
             if (out && out.status) syncSt = out.status;
