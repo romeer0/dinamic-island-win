@@ -35,6 +35,7 @@ let ignoring = true;
 let rect = { left: 270, right: 430, bottom: 34 }; // rect de la isla (coords de ventana)
 let trayLang = 'es';
 const iconCache = new Map();
+const pendingRam = new Map();
 
 const TRAY_I18N = {
   es: { show: 'Mostrar isla', hide: 'Ocultar isla', monitor: 'Monitor', screen: 'Pantalla', primary: 'Principal', startup: 'Iniciar con Windows', quit: 'Salir' },
@@ -267,6 +268,12 @@ function startMedia() {
         if (win && !win.isDestroyed()) win.webContents.send('fg', lastInWindow);
         if (Object.prototype.hasOwnProperty.call(msg, 'fullscreen')) {
           applyFullscreenState(msg.fullscreen);
+        }
+      } else if (msg && msg.kind === 'ram_result') {
+        const res = pendingRam.get(msg.reqId);
+        if (res) {
+          pendingRam.delete(msg.reqId);
+          res({ closed: Number(msg.closed) || 0, trimmed: Number(msg.trimmed) || 0, freedMb: Number(msg.freedMb) || 0 });
         }
       } else {
         if (msg && typeof msg.art === 'string' && msg.art.startsWith('data:image/')) {
@@ -679,7 +686,7 @@ function cpuSnapshot() {
   }
   return { idle, total };
 }
-ipcMain.handle('sys:stats', () => {
+function getSysStats() {
   const cur = cpuSnapshot();
   let cpuPct = 0;
   if (prevCpu && cur.total > prevCpu.total) {
@@ -695,6 +702,27 @@ ipcMain.handle('sys:stats', () => {
     memTotalGb: (totalMem / 1073741824).toFixed(1),
     uptimeSec: Math.floor(os.uptime()),
   };
+}
+ipcMain.handle('sys:stats', getSysStats);
+
+ipcMain.handle('sys:boost-ram', async () => {
+  if (!ps || !ps.stdin || !ps.stdin.writable) {
+    return { closed: 0, trimmed: 0, freedMb: 0, stats: getSysStats() };
+  }
+  const reqId = String(Date.now()) + '_' + Math.random().toString(36).slice(2, 7);
+  const playing = !!(lastMedia && lastMedia.playing);
+  const res = await new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      pendingRam.delete(reqId);
+      resolve({ closed: 0, trimmed: 0, freedMb: 0 });
+    }, 7000);
+    pendingRam.set(reqId, (r) => {
+      clearTimeout(timer);
+      resolve(r);
+    });
+    sendMedia('boost_ram', `${reqId}:${playing ? 1 : 0}`);
+  });
+  return { ...res, stats: getSysStats() };
 });
 
 ipcMain.on('app:launch', (_e, target) => {

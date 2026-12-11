@@ -52,6 +52,7 @@ contextBridge.exposeInMainWorld('api', {
   setLang: (code) => ipcRenderer.send('lang:set', code),
   writeClipboard: (txt) => ipcRenderer.send('clipboard:write', txt),
   sysStats: () => ipcRenderer.invoke('sys:stats'),
+  sysBoostRam: () => ipcRenderer.invoke('sys:boost-ram'),
   launchApp: (target) => ipcRenderer.send('app:launch', target),
   aiConfig: () => ipcRenderer.invoke('ai:config'),
   aiSave: (cfg) => ipcRenderer.invoke('ai:save', cfg),

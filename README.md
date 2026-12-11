@@ -23,7 +23,7 @@ Notch interactivo estilo iPhone fijo en la parte superior central de Windows, co
 - **Notes**: bloc de notas rápido con autoguardado.
 - **Schedule**: horario semanal de clases (`L–V`) con detección automática de festivos nacionales y regionales según tu ubicación, mostrando la asignatura actual y la siguiente.
 - **Launcher**: accesos directos editables a tus webs y aplicaciones diarias (VS Code, Terminal, Moodle, GitHub…).
-- **Stats**: monitor ligero en tiempo real de CPU, RAM y tiempo encendido.
+- **Stats**: monitor ligero en tiempo real de CPU, RAM y tiempo encendido, con botón integrado para cerrar procesos secundarios inactivos y liberar memoria RAM.
 - **Colors**: cuentagotas de pantalla (`EyeDropper`) con copia instantánea en `#HEX`, `RGB` y `HSL` e historial de colores.
 - **Asistente de bienvenida (Onboarding)**: guía en 3 pasos en el primer arranque (ciudad/clima, Moodle/Classroom opcional y preferencias básicas), accesible de nuevo desde *Settings → Wizard*.
 - **Settings y bandeja del sistema**: tarjetas translúcidas, cuadrícula de gadgets (*Core* + *Extras*), selector de idioma (**Español, English, Français, Deutsch, Português**), soporte multimonitor, selector de perfil Chrome/Edge, copia de seguridad `.json`, estilo de navegación y autoarranque con Windows.

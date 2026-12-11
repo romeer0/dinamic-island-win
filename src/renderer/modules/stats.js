@@ -1,10 +1,13 @@
 'use strict';
 // Stats: monitor ligero de CPU, RAM y tiempo encendido (solo sondea al estar visible).
 (() => {
+  const { icon } = window;
   const I = window.Island;
   const { t } = window.I18n;
   let el = {};
   let pollTimer = 0;
+  let boosting = false;
+  let boostMsgUntil = 0;
 
   function syncTimer() {
     const need = !!(I.expanded && I.current === 'stats');
@@ -18,16 +21,56 @@
     return h > 0 ? `${h}h ${m}m` : `${m}m`;
   }
 
-  async function poll() {
-    try {
-      const s = await window.api.sysStats();
-      el.cpuVal.textContent = `${s.cpu}%`;
-      el.cpuRing.style.setProperty('--p', String(s.cpu / 100));
-      el.ramVal.textContent = `${s.memPct}%`;
+  function applyStats(s) {
+    if (!s) return;
+    el.cpuVal.textContent = `${s.cpu}%`;
+    el.cpuRing.style.setProperty('--p', String(s.cpu / 100));
+    el.ramVal.textContent = `${s.memPct}%`;
+    el.ramRing.style.setProperty('--p', String(s.memPct / 100));
+    if (Date.now() >= boostMsgUntil) {
+      el.ramSub.classList.remove('boosted');
       el.ramSub.textContent = `${s.memUsedGb} / ${s.memTotalGb} GB`;
-      el.ramRing.style.setProperty('--p', String(s.memPct / 100));
-      el.upVal.textContent = fmtUptime(s.uptimeSec);
-    } catch { /* ignorar */ }
+    }
+    el.upVal.textContent = fmtUptime(s.uptimeSec);
+  }
+
+  async function poll() {
+    try { applyStats(await window.api.sysStats()); } catch { /* ignorar */ }
+  }
+
+  async function boostRam() {
+    if (boosting) return;
+    boosting = true;
+    boostMsgUntil = Date.now() + 8000;
+    el.boostBtn.disabled = true;
+    el.boostBtn.classList.add('busy');
+    el.ramSub.classList.add('boosted');
+    el.ramSub.textContent = t('stt.cleaning');
+    try {
+      const res = await window.api.sysBoostRam();
+      boostMsgUntil = Date.now() + 3400;
+      if (res && res.stats) applyStats(res.stats);
+      const freed = Number(res?.freedMb || 0);
+      const closed = Number(res?.closed || 0);
+      if (closed > 0) el.ramSub.textContent = t('stt.freed', { mb: Math.max(1, freed), n: closed });
+      else if (freed >= 5) el.ramSub.textContent = t('stt.freedOnly', { mb: freed });
+      else el.ramSub.textContent = t('stt.optimized');
+      el.boostBtn.classList.remove('busy');
+      el.boostBtn.classList.add('done');
+      el.boostBtn.innerHTML = icon('check', 12);
+      setTimeout(() => {
+        el.boostBtn.classList.remove('done');
+        el.boostBtn.innerHTML = icon('broom', 12);
+      }, 1600);
+      setTimeout(() => poll(), 3500);
+    } catch {
+      boostMsgUntil = 0;
+      el.boostBtn.classList.remove('busy');
+      poll();
+    } finally {
+      boosting = false;
+      el.boostBtn.disabled = false;
+    }
   }
 
   I.register({
@@ -44,6 +87,7 @@
             <div class="st-sub">${t('stt.proc')}</div>
           </div>
           <div class="stat-card" style="--sc:#38bdf8">
+            <button class="ram-boost" data-boost title="${t('stt.cleanRam')}">${icon('broom', 12)}</button>
             <div class="st-ring-w">
               <svg viewBox="0 0 64 64"><circle class="st-tr" cx="32" cy="32" r="26"/><circle class="st-fg ram-r" cx="32" cy="32" r="26"/></svg>
               <span class="st-v ram-v">0%</span>
@@ -59,8 +103,9 @@
         </div>`;
 
       const q = (s) => root.querySelector(s);
-      el = { cpuVal: q('.cpu-v'), cpuRing: q('.cpu-r'), ramVal: q('.ram-v'), ramRing: q('.ram-r'), ramSub: q('.ram-sub'), upVal: q('.up-v') };
+      el = { cpuVal: q('.cpu-v'), cpuRing: q('.cpu-r'), ramVal: q('.ram-v'), ramRing: q('.ram-r'), ramSub: q('.ram-sub'), upVal: q('.up-v'), boostBtn: q('[data-boost]') };
 
+      el.boostBtn.onclick = boostRam;
       I.on('expanded', syncTimer);
       I.on('view', syncTimer);
     },

@@ -165,6 +165,8 @@
       'lch.namePh': 'Name (e.g. YouTube, Spotify)', 'lch.targetPh': 'URL (https://...) or command (code, wt, calc)',
       // stats
       'stt.label': 'Stats', 'stt.title': 'System', 'stt.proc': 'Processor', 'stt.uptime': 'Uptime', 'stt.sess': 'Session active',
+      'stt.cleanRam': 'Close idle apps & free RAM', 'stt.cleaning': 'Cleaning…',
+      'stt.freed': '-{mb} MB ({n} closed)', 'stt.freedOnly': 'Freed {mb} MB', 'stt.optimized': 'RAM optimized',
       // picker
       'pck.label': 'Colors', 'pck.title': 'Color Picker', 'pck.pick': 'Pick color',
     },
@@ -255,6 +257,8 @@
       'lch.add': 'Añadir', 'lch.edit': 'Editar', 'lch.done': 'Listo', 'lch.save': 'Guardar',
       'lch.namePh': 'Nombre (ej. YouTube, Spotify)', 'lch.targetPh': 'URL (https://...) o comando (code, wt, calc)',
       'stt.label': 'Sistema', 'stt.title': 'Sistema', 'stt.proc': 'Procesador', 'stt.uptime': 'Encendido', 'stt.sess': 'Sesión activa',
+      'stt.cleanRam': 'Cerrar procesos secundarios y liberar RAM', 'stt.cleaning': 'Limpiando…',
+      'stt.freed': '-{mb} MB ({n} cerrados)', 'stt.freedOnly': '-{mb} MB liberados', 'stt.optimized': 'RAM optimizada',
       'pck.label': 'Colores', 'pck.title': 'Selector de Color', 'pck.pick': 'Capturar color',
     },
     fr: {
@@ -344,6 +348,8 @@
       'lch.add': 'Ajouter', 'lch.edit': 'Modifier', 'lch.done': 'Terminé', 'lch.save': 'Enregistrer',
       'lch.namePh': 'Nom (ex. YouTube, Spotify)', 'lch.targetPh': 'URL (https://...) ou commande (code, wt)',
       'stt.label': 'Système', 'stt.title': 'Système', 'stt.proc': 'Processeur', 'stt.uptime': 'Activité', 'stt.sess': 'Session active',
+      'stt.cleanRam': 'Fermer processus inactifs & libérer RAM', 'stt.cleaning': 'Nettoyage…',
+      'stt.freed': '-{mb} Mo ({n} fermés)', 'stt.freedOnly': '-{mb} Mo libérés', 'stt.optimized': 'RAM optimisée',
       'pck.label': 'Couleurs', 'pck.title': 'Pipette', 'pck.pick': 'Choisir couleur',
     },
     de: {
@@ -433,6 +439,8 @@
       'lch.add': 'Neu', 'lch.edit': 'Ändern', 'lch.done': 'Fertig', 'lch.save': 'Speichern',
       'lch.namePh': 'Name (z. B. YouTube, Spotify)', 'lch.targetPh': 'URL oder Befehl (code, wt, calc)',
       'stt.label': 'System', 'stt.title': 'System', 'stt.proc': 'Prozessor', 'stt.uptime': 'Laufzeit', 'stt.sess': 'Sitzung aktiv',
+      'stt.cleanRam': 'Inaktive Prozesse schließen & RAM leeren', 'stt.cleaning': 'Bereinige…',
+      'stt.freed': '-{mb} MB ({n} beendet)', 'stt.freedOnly': '{mb} MB frei', 'stt.optimized': 'RAM optimiert',
       'pck.label': 'Farben', 'pck.title': 'Farbwähler', 'pck.pick': 'Farbe wählen',
     },
     pt: {
@@ -522,6 +530,8 @@
       'lch.add': 'Adicionar', 'lch.edit': 'Editar', 'lch.done': 'Concluído', 'lch.save': 'Guardar',
       'lch.namePh': 'Nome (ex. YouTube, Spotify)', 'lch.targetPh': 'URL (https://...) ou comando (code, wt)',
       'stt.label': 'Sistema', 'stt.title': 'Sistema', 'stt.proc': 'Processador', 'stt.uptime': 'Ligado há', 'stt.sess': 'Sessão ativa',
+      'stt.cleanRam': 'Fechar processos inativos e libertar RAM', 'stt.cleaning': 'A limpar…',
+      'stt.freed': '-{mb} MB ({n} fechados)', 'stt.freedOnly': '-{mb} MB libertados', 'stt.optimized': 'RAM otimizada',
       'pck.label': 'Cores', 'pck.title': 'Seletor de Cor', 'pck.pick': 'Escolher cor',
     },
   };
